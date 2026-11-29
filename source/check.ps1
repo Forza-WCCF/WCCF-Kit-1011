@@ -21,6 +21,8 @@
 #   the firewall rule written to a scratch file)
 #   SEND LOGS: packed without the club card, names taken out, kept by the log inbox - which refuses junk, too big, not
 #   a ZIP and too many (source\test_send_logs.py: a scratch kit, inboxes on 127.0.0.1:20952-20956)
+#   this PC's facts in data\logs\system.txt: every key, no names or paths, never holding a start up
+#   (source\test_system_facts.py: the collector run for real on this PC, scratch folders)
 #   English in the game's pictures: added at the archive's end, taken back out byte for byte
 #   (source\test_english_pictures.py: a scratch archive with one picture)
 #   the Italian tables: each key once, the game's font, the kit's English codes (source\test_italian_tables.py)
@@ -162,6 +164,7 @@ $side = @(
     Start-Check 'a server''s own card bank: sign-in, starter 11, a card per match, the club checks, the draw''s rules' 'test_card_bank.py'
     Start-Check 'hosting needs no wccf.online: the desk names the bank, the PC signs in there, its other sign-ins stay home' 'test_open_server.py'
     Start-Check 'the I/O board: the game answered at once while the disk hangs, a held-up answer logged' 'test_io_board.py'
+    Start-Check 'this PC''s facts (system.txt): every key, a DXVK DLL found, no names or paths, a stuck query ends' 'test_system_facts.py'
 )
 
 & $py -I (Join-Path $PSScriptRoot 'test_english_pictures.py')

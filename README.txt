@@ -470,6 +470,9 @@ GOOD TO KNOW
     and for the game's own "invalid parameter" stop it names the function that caused it - share that log.
     The previous run's logs are in data\logs\previous; older runs are zipped in data\logs\archive (about the
     last 200 MB of them, the oldest go first).
+    data\logs\system.txt lists this PC's facts for whoever helps you: Windows, the graphics card and its
+    driver, the displays, touch, sound, DirectX, free space, the antivirus - never the PC's or your name, no
+    folder paths. SEND LOGS and SAVE LOGS include it.
   - Seat 1 used to close itself at the start of some matches: the game draws a text it cannot format (a stray %).
     The panel now catches that one case: the text is shown as it is, the game goes on, and the text is written to
     seat1\wccfpanel.log (beside the game folder) as a "badfmt:" line - please share that line.

@@ -68,7 +68,7 @@ PROJECTOR chip off: online, no projector on this PC; kept) and "english=on" /
 (the cabinets' logs of the run before are then not kept); if such a start fails, everything on this PC is stopped,
 the server too.
 Logs: data\logs\ (the run before: data\logs\previous\; older runs zipped in data\logs\archive\, the oldest dropped
-past ARCHIVE_LIMIT); the key driver's is run_keys.txt.
+past ARCHIVE_LIMIT); the key driver's is run_keys.txt; this PC's facts (Windows, graphics, displays...) system.txt.
 Exit: 0 ok, 1 a step failed, 2 not set up, 3 refused.
 """
 import contextlib
@@ -462,6 +462,22 @@ def rotate_logs():
     except OSError as ex:
         say("  logs: could not rotate this run's logs (%s) - starting anyway" % ex)
     os.makedirs(os.path.join(K.LOGS, "hook"), exist_ok=True)
+
+
+def system_facts(game, seat):
+    r"""data\logs\system.txt: this PC's facts for a report - Windows, CPU, RAM, graphics adapters and drivers, displays,
+    touch, sound, DirectX, DXVK's DLLs, free space, OneDrive or Desktop, antivirus, power (code\helpers\system.ps1,
+    2026-11-29).  Its own Windows PowerShell with no window, never waited on: it stops itself after 15 s.  No
+    PowerShell (Wine): one line, the start goes on"""
+    try:
+        subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+                          os.path.join(K.SCRIPTS, "helpers", "system.ps1")],
+                         env=dict(os.environ, WCCF_SYSTEM_OUT=os.path.join(K.LOGS, "system.txt"), WCCF_KIT=K.KIT,
+                                  WCCF_GAME=game, WCCF_SEAT=seat),
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=0x08000000 | 0x00000200)        # CREATE_NO_WINDOW, NEW_PROCESS_GROUP
+    except (OSError, ValueError) as ex:
+        say("  system.txt: this PC's facts not written (%s)" % ex)
 
 
 def setup_state():
@@ -927,6 +943,7 @@ def play(debug, mode="local", ip=None, seat_no=None, dream=False):
             return 2
         rotate_logs()
         apply_english_request()
+    system_facts(game, seat)
     apply_card_request()                       # the card reader is not running yet, in every mode that gets here
     apply_card_fix()
     if mode != "server":
