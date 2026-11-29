@@ -101,6 +101,9 @@ if ($LASTEXITCODE) { $failed += 'the seat decision: only "no broker" falls back 
 & $py -I (Join-Path $PSScriptRoot 'test_dream_team.py') | Select-Object -Last 1
 if ($LASTEXITCODE) { $failed += 'DREAM TEAM: chosen by the panel or "remote ADDRESS dream", no sign-in sent, RESTART NOW keeps it' }
 
+& $py -I (Join-Path $PSScriptRoot 'test_host.py') | Select-Object -Last 1
+if ($LASTEXITCODE) { $failed += 'HOST, the firewall step and USE on a backup: server + DREAM TEAM here, one prompt, the slot kept' }
+
 & $py -I (Join-Path $PSScriptRoot 'test_seat_lease.py') | Select-Object -Last 1
 if ($LASTEXITCODE) { $failed += 'the seat lease reconnects and re-claims its seat after a break' }
 

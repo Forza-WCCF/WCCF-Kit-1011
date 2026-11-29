@@ -4,6 +4,30 @@ Community tools for WCCF 2010-11 (Rev D): a launcher, stand-ins for the cabinet'
 your own copy's server, projector and player cabinet run on one Windows PC - and online play on a shared server. The
 game is not included. Newest first; each date is the day that kit was built.
 
+## Unreleased
+
+### Added
+- HOST in SETTINGS > PLAY ON (and `PLAY.exe host`): a game for the PCs on your own network - this PC runs the server
+  and plays on it as DREAM TEAM, and the other PCs choose DREAM TEAM with the address SETTINGS shows under NOW >
+  SERVER ("HOSTING - the other PC: DREAM TEAM, address ..."). No router setup: Windows Firewall is asked once (one
+  "make changes?" prompt) to let the other PCs in, to the server and the kit's own Python only, on the kit's ports;
+  block rules Windows made when someone answered Cancel to its "allow access?" question for those programs are taken
+  out (a block beats any allow). Closing this PC's game ends the server too. Before, a two-PC game took commands from
+  the README, and a PC that joined a PC playing THIS PC got "Satellite ID error": THIS PC runs no seat desk, so the
+  second PC took seat 1 and the projector a second time (`code\helpers\lan.py`, `code\play.py`,
+  `source\panel\wccfpanel.c`).
+- CLUB CARD > BACKUPS: the slot card's three newest backups, each with the club it holds, and USE (click twice): the
+  game restarts with that backup in the slot, and the card it replaces becomes a backup too. Before, the README said to
+  copy the file by hand, and the panel "restoring one comes later". Also shown when the slot's card cannot be read
+  (`code\cards\wallet.py`, `code\cards\view.py`, `source\panel\wccfpanel.c`).
+- SETTINGS > AUTO LOGS (OFF / ON): whether a game that ends badly hands over its logs by itself. Until now only a line
+  `auto_logs=0` typed into `data\panel.txt` switched it off (`source\panel\wccfpanel.c`).
+
+### Fixed
+- CLUB CARD's BACKUPS row named a manager transfer's backup as the newest: it now counts this card's own backups only
+  (`code\cards\view.py`).
+- SETTINGS: "CONTROLLER IN THE BACKGROUND" ran into its OFF button beside SAVE LOGS; its words are a little smaller.
+
 ## Kit 9.4 - 2026-11-19
 
 ### Added

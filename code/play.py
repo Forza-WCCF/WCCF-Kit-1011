@@ -17,6 +17,11 @@ player cabinet (seat 1) with the overlay and your keyboard.  PLAY.exe runs it; r
                               SHOW PROJECTOR, on unless switched off; a server without the desk: seat 1 and the
                               projector, as before). The address is remembered, so a later "play.py remote" alone uses
                               it again. "play.py local" puts this PC back.
+    python play.py host       HOST (2026-11-29; the SETTINGS panel's HOST chip does the same): a game for the PCs on
+                              this network - this PC runs the server ("server") AND plays on it as DREAM TEAM
+                              ("remote ITS-ADDRESS dream"); Windows Firewall is asked once to let the other PCs in
+                              (helpers\lan.py). Each other PC: DREAM TEAM with this PC's address. Closing this PC's game
+                              ends the server too
     python play.py remote ADDRESS seat N
                               seat N (1-8), if it is free there
     python play.py remote ADDRESS dream
@@ -154,6 +159,7 @@ KEYS_INPUT = os.path.join(K.DATA, "_jvs_seat1_input.txt")        # = hardware\ke
 CARD = os.path.join(K.SAVE, "seat1_club.bin")
 RUNNING = os.path.join(K.DATA, "running.json")
 PANEL = os.path.join(K.DATA, "panel.txt")         # the SETTINGS panel's choices (wccfpanel.dll writes it)
+HOSTING = os.path.join(K.DATA, "hosting.txt")     # HOST (host()): this PC's address while it hosts; the panel shows it
 KEEPER_DIR = os.path.join(K.DATA, "keeper")       # the keeper's notes (server\keeper.ps1, "keeper on")
 KEEPER_WANTED = os.path.join(KEEPER_DIR, "server.wanted")
 KEEPER_TASK = "WCCF 2010-11 kit keeper"           # not Azure's "WCCF 2010-11 keeper" (SYSTEM): this user's own
@@ -664,6 +670,15 @@ def apply_card_request():
         what = "the manager transfer could not be finished now (%s) - both cards stay where they are" % ex
     if what:
         say("  club card: %s" % what)
+    back = read_panel().get("card_restore", "")
+    if back:                                   # the CLUB CARD panel's USE on a backup (2026-11-29): before a switch
+        try:
+            from cards import wallet
+            _done, what = wallet.restore(back)
+        except Exception as ex:                # e.g. the card held by another program: the slot stays as it is
+            what = "the backup could not be put back (%s) - the card in the slot stays" % ex
+        say("  club card: %s" % what)
+        drop_panel_line("card_restore")
     want = read_panel().get("card", "")
     if not want:
         return
@@ -914,6 +929,8 @@ def play(debug, mode="local", ip=None, seat_no=None, dream=False):
         if not end_leftover(busy, server_here):
             return 3
         running = K.game_processes(game) + kit_pythons()      # the server on this PC, kept for an online start
+    if mode != "remote" and os.path.exists(HOSTING):         # a HOST run's address left by a crash: not this run's
+        os.remove(HOSTING)                                    # (host() writes it after its "server" start)
     if mode == "remote" and not dream:       # where this server's players sign in: wccf.online, or the server's own
         use_bank(ip)                         # card bank - before SIGN OUT and the sign-in below
     apply_account_request()                  # SETTINGS' SIGN OUT: before the sign-in below asks
@@ -1275,8 +1292,10 @@ def _stop(game, c, sess, check, keep_server):
     still = mine(K.game_processes(game) + kit_pythons())
     if roles is not None:
         write_running({pid: r for pid, r in roles.items() if r in SERVER_ROLES}, "server", None)
-    elif os.path.exists(RUNNING):
-        os.remove(RUNNING)
+    else:
+        for f in (RUNNING, HOSTING):           # the whole run is gone: so is HOST's address
+            if os.path.exists(f):
+                os.remove(f)
     if roles is None and not os.environ.get("WCCF_KEEPER"):    # a person stopped it: the keeper lets it be (keeper.ps1)
         try:
             os.remove(KEEPER_WANTED)
@@ -1499,9 +1518,11 @@ def _ended(game):
         return 3
     server_here = running_info().get("mode") == "remote" and any(
         p[2].lower() == "control_release.exe" for p in K.game_processes(game))
+    hosted = server_here and os.path.exists(HOSTING)     # HOST: this PC's game and its server are one run
+    server_here = server_here and not hosted
     say("%s - stopping the rest%s." % ("A game window was closed or crashed" if any(pid in alive for pid in launchers) else
                                        "No game window is left", " (the server on this PC keeps running)"
-                                       if server_here else ""))
+                                       if server_here else " (this PC hosted: its server stops too)" if hosted else ""))
     why = went_wrong(gone_logs(launchers, alive))   # not a game the stop is about to end
     r = stop(False, keep_server=server_here)
     if info.get("mode") == "remote":                 # online: the server's people get this PC's side of it
@@ -1726,6 +1747,35 @@ def show():
     return 0
 
 
+def host(debug):
+    """HOST (2026-11-29, the owner: a player asked for a guide to "a LAN game" and got "Satellite ID error"; "build it in
+    the panel"): the server here ("server", unless one already runs here) and this PC's own cabinet on it as DREAM
+    TEAM, at this PC's network address - the address the other PCs type, so it is the one this PC uses too (README:
+    "PLAY.exe remote with its own local address").  data\\hosting.txt holds it while this run lasts: the panel shows it
+    to the player, and ended() stops the server with this PC's game.  No network: this PC plays alone, and says why."""
+    from helpers import lan
+    game, _seat = setup_state()
+    if not game:
+        return 2
+    ip = lan.address()
+    if not ip:
+        say("HOST: this PC is on no home network (cable or Wi-Fi), so no other PC could join - playing on this PC.")
+        return play(debug)
+    say("HOST: this PC is the server for the PCs on its network (%s), and plays on it too, as DREAM TEAM." % ip)
+    lan.ensure(game, say)
+    if not (running_info().get("mode") == "server" and
+            any(p[2].lower() == "control_release.exe" for p in K.game_processes(game))):
+        rc = play(debug, "server")
+        if rc:
+            return rc
+    with open(HOSTING + ".tmp", "w", encoding="ascii") as f:
+        f.write(ip + "\n")
+    os.replace(HOSTING + ".tmp", HOSTING)
+    say("  The other PC: SETTINGS > PLAY ON > DREAM TEAM, the address %s, then RESTART NOW (or PLAY.exe remote %s "
+        "dream)." % (ip, ip))
+    return play_online(debug, ip, dream=True)
+
+
 def play_online(debug, ip, seat_no=None, dream=False):
     """play on the server at ip; when its seat desk wants a wccf.online sign-in or refuses this PC's (SignInRefused),
     stop what was started and play on this PC instead, saying why - never a dead end (2026-10-14).  dream: DREAM TEAM"""
@@ -1854,6 +1904,8 @@ def main(argv):
         rest = [x for x in a if x != "debug"]
         if not rest:                          # a plain start: what the SETTINGS panel chose
             panel = read_panel()
+            if panel.get("play_on", "").lower() == "host":
+                return host(debug)
             if panel.get("play_on", "").lower() == "online":
                 # never locked out: the panel that could change it lives inside the game, so a plain start that cannot
                 # go online plays on this PC and says why (found 2026-10-06: ONLINE kept with the Paris server off)
@@ -1875,6 +1927,8 @@ def main(argv):
             return play(debug)
         if rest == ["server"]:
             return play(debug, "server")
+        if rest == ["host"]:
+            return host(debug)
         if rest[0] == "remote":
             words, seat_no = rest[1:], None
             dream = bool(words) and words[-1] == "dream"         # "remote ADDRESS dream": DREAM TEAM

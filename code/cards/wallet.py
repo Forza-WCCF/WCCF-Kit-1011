@@ -169,3 +169,37 @@ def switch(request, slot=None, folder=None):
     os.rename(target, slot)                              # 2: the chosen card into the slot
     name, _summary = club_label(slot)
     return True, (put_away + "; " if put_away else "") + "%s is in the slot" % (name or req)
+
+
+def restore(request, slot=None, folder=None):
+    """carry out "card_restore=FILE" (2026-11-29, the CLUB CARD panel's USE on a backup; until then the README said
+    "close the game, then copy it over data\\save\\seat1_club.bin" and the panel "restoring one comes later") while
+    nothing of the game runs -> (done, what to say).  FILE must be one of the slot card's own backups in backup\\.
+    The card in the slot is backed up first, under the same naming as every save's backup, so the restore can be
+    undone with another USE; the backup then goes in through a temporary file and one replace (a stop half way
+    leaves the old card or the restored one, never a short file).  Never raises for a bad request: the slot stays."""
+    import shutil
+    import time
+    slot = slot or SLOT
+    folder = folder or os.path.join(os.path.dirname(slot), "backup")
+    req, base = (request or "").strip(), os.path.basename(slot) + "."
+    if os.path.basename(req) != req or not (req.startswith(base) and req.endswith(".bak")):
+        return False, "\"%s\" is not one of this card's backups - the card in the slot stays" % req
+    src = os.path.join(folder, req)
+    if not os.path.isfile(src):
+        return False, "the backup %s is not there (any more) - the card in the slot stays" % req
+    if K.card_session(src)[0] in ("unreadable", "none"):
+        return False, "the backup %s cannot be read - the card in the slot stays" % req
+    name, _summary = club_label(src)
+    if os.path.isfile(slot):
+        keep = os.path.join(folder, "%s%s.bak" % (base, time.strftime("%Y%m%d-%H%M%S")))
+        n = 2
+        while os.path.exists(keep):                      # two in one second: never over a backup
+            keep = os.path.join(folder, "%s%s-%d.bak" % (base, time.strftime("%Y%m%d-%H%M%S"), n))
+            n += 1
+        shutil.copyfile(slot, keep)
+    tmp = slot + ".restore.tmp"
+    shutil.copyfile(src, tmp)
+    os.replace(tmp, slot)
+    return True, "the backup %s (%s) is in the slot again%s" % (
+        req[len(base):-4], name or "its club", "; the card it replaced is a backup too" if os.path.isfile(slot) else "")
