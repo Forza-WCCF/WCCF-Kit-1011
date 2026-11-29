@@ -31,13 +31,22 @@ int main(void)
     CHECK(!old(0x10DE, 31, 0, 101, 5445), "NVIDIA with an old-Intel-looking version: never");
     CHECK(!old(0x1002, 1, 0, 0, 0), "AMD: never");
     CHECK(!old(0, 0, 0, 0, 0), "no adapter id: never");
+    CHECK(!old(0x8086, 0, 0, 0, 0), "Intel with no driver version (0.0.0.0): never");
+    CHECK(!old(0x8086, 31, 1, 0, 0), "Intel 31.1.0.0 (the second number): not warned");
+    CHECK(!old(0x8086, 31, 0, 102, 0), "Intel 31.0.102.0 (the third number): not warned");
+    CHECK(old(0x8086, 31, 0, 100, 65535), "Intel 31.0.100.65535 (the fourth number never carries): warned");
+    CHECK(!old(0x8086, 0x8000, 0, 0x8000, 0), "Intel 32768.0.32768.0 (the top bits, no sign): not warned");
 
     CHECK(old_driver_words(0x0409) == 0 && old_driver_words(0x0410) == 1 && old_driver_words(0x0810) == 1 &&
           old_driver_words(0x0411) == 2 && old_driver_words(0x0407) == 0, "English, Italian, Japanese as SETUP picks");
     for (i = 0; i < 3; i++) {
         const wchar_t *t = old_driver_text[i][1], *p = wcschr(t, L'%');
+        wchar_t msg[1024];
+        int n = _snwprintf(msg, 1023, t, L"65535.65535.65535.65535");      /* as wccfk.c, the longest version */
         CHECK(old_driver_text[i][0][0] != 0, "each language has a title");
-        CHECK(p && p[1] == L's' && !wcschr(p + 1, L'%'), "each text has one %s (the version) and no other %");
+        CHECK(p && p[1] == L'l' && p[2] == L's' && !wcschr(p + 1, L'%'), "one %ls (the version), no other %");
+        CHECK(n > 0 && n < 1023 && wcsstr(msg, L"65535.65535.65535.65535") != NULL,
+              "each text, formatted with the longest version, fits wccfk.c's buffer and shows the version");
         CHECK(wcsstr(t, link) != NULL, "each text has Intel's download page");
         CHECK(wcsstr(t, L"31.0.101.5590") != NULL, "each text names the first good version");
     }
