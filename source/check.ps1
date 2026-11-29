@@ -178,6 +178,8 @@ if ($LASTEXITCODE) { $failed += 'the I/O board: the error mark off only on Sega'
 if ($LASTEXITCODE) { $failed += 'the English pictures: only Sega''s exact picture swapped, the fingerprint as english.py''s' }
 & (Join-Path $PSScriptRoot 'build\test_patience.exe')
 if ($LASTEXITCODE) { $failed += 'patience: Sega''s link limits raised only on their bytes, Windows takes the waiting time' }
+& (Join-Path $PSScriptRoot 'build\test_olddriver.exe')
+if ($LASTEXITCODE) { $failed += 'the old Intel driver warning: only Intel before 31.0.101.5590, its three texts' }
 & $py -I (Join-Path $PSScriptRoot 'test_crash_dump.py')
 if ($LASTEXITCODE) { $failed += 'a crash leaves its memory snapshots (lean + full) in data\dumps' }
 
