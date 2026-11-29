@@ -123,6 +123,8 @@ if ($LASTEXITCODE) { $failed += 'setup leaves only the game''s folders out of Wi
 if ($LASTEXITCODE) { $failed += 'SETUP tells a game another copy of the kit made English from a foreign file' }
 & $py -I (Join-Path $PSScriptRoot 'test_setup_zone.py') | Select-Object -Last 1
 if ($LASTEXITCODE) { $failed += 'SETUP never links Windows'' Zone.Identifier marks or [SYSTEM] into seat1\' }
+& $py -I (Join-Path $PSScriptRoot 'test_english_no_data.py') | Select-Object -Last 1
+if ($LASTEXITCODE) { $failed += 'the language buttons with no data\ folder: it is named missing; no build without the backup' }
 
 & $py -I (Join-Path $PSScriptRoot 'test_old_layout.py') | Select-Object -Last 1
 if ($LASTEXITCODE) { $failed += 'an older kit''s scripts\ bin\ overlay\ tidied, the catalogue moved to data\cache\' }
