@@ -58,7 +58,7 @@ game is not included. Newest first; each date is the day that kit was built.
   a short ~1 name or a drive's top folder (`code\kit_common.py`, `code\play.py`).
 - SETUP: a game copy's download marks (`*Zone.Identifier`) are never linked into `seat1\` (an older one is removed);
   with the kit's `data` folder missing, the language buttons say so and English/Italian stop before building; a game
-  or kit on the Desktop or under OneDrive gets a note (never a refusal); `SETUP.exe.old` is removed at PLAY's start
+  or kit under OneDrive (links resolved) gets a note (never a refusal); `SETUP.exe.old` is removed at PLAY's start
   (`code\setup.py`, `code\english.py`, `source\launcher`).
 - The boxes PLAY shows (the end of a run that went wrong, the Yes/No box) stay on top of the game's windows; the end
   of a run's box was started in a way that closed it at once, so it never showed (`code\play.py`).

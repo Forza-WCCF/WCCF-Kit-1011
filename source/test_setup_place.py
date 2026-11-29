@@ -25,7 +25,7 @@ os.environ["OneDriveCommercial"] = r"C:\Users\p\Work Files"      # a business On
 cases = [
     (r"C:\WCCF\extracted", None),
     (r"D:\Games\WCCF", None),
-    (r"C:\Users\p\Desktop\WCCF\extracted", "on the Desktop"),
+    (r"C:\Users\p\Desktop\WCCF\extracted", None),     # a Desktop of its own: no risk, no note (Kit 9.5 review)
     (r"C:\Users\p\OneDrive\Desktop\WCCF", "in a OneDrive folder"),
     (r"C:\Users\p\OneDrive - Company\Games\WCCF", "in a OneDrive folder"),
     (r"C:\Users\p\Work Files\WCCF", "in a OneDrive folder"),
@@ -39,11 +39,27 @@ for path, want in cases:
 said = []
 setup.note = said.append
 setup.K.KIT = r"C:\WCCF-kit"
+setup.place_notes(r"C:\Users\p\OneDrive\Desktop\extracted")
+check(len(said) == 1 and "OneDrive" in said[0] and "C:\\WCCF" in said[0], "one note for the game in OneDrive")
+said.clear()
 setup.place_notes(r"C:\Users\p\Desktop\extracted")
-check(len(said) == 1 and "Desktop" in said[0] and "C:\\WCCF" in said[0], "one note for the game on the Desktop")
+check(not said, "the game on a Desktop of its own: no note (it was a false NOTE on the owner's PC)")
+# a folder that is a link (junction) into OneDrive: the real path counts
+import subprocess, tempfile, shutil
+tmp = tempfile.mkdtemp(prefix="wccf-place-")
+try:
+    real = os.path.join(tmp, "OneDrive", "Games")
+    os.makedirs(real)
+    link = os.path.join(tmp, "Desktop")
+    subprocess.run(["cmd", "/c", "mklink", "/J", link, real], capture_output=True, check=True)
+    check(setup.risky_place(os.path.join(link)) == "in a OneDrive folder", "a junction into OneDrive: noted")
+finally:
+    if os.path.isdir(os.path.join(tmp, "Desktop")):
+        os.rmdir(os.path.join(tmp, "Desktop"))         # the junction only, never what it points to
+    shutil.rmtree(tmp, ignore_errors=True)
 said.clear()
 setup.place_notes(r"C:\WCCF\extracted")
 check(not said, "a plain folder: no note")
-n = len(cases) + 2
+n = len(cases) + 4
 print("setup place notes: %d of %d checks passed" % (n - len(fails), n))
 sys.exit(1 if fails else 0)

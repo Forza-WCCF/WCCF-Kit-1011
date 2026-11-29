@@ -25,7 +25,7 @@ Community-developed launcher, hardware compatibility tools and an in-game panel 
 - **Your card's backups** - CLUB CARD > BACKUPS lists the three newest, each with its club, and USE puts one back.
 - **Logs** - SAVE LOGS puts them in one ZIP in your Downloads folder; AUTO LOGS switches the automatic report on or off; each run names the PC's graphics card.
 - **A game left running** - PLAY asks whether to end it instead of refusing (never a game this PC hosts for others); a crash never closes the projector.
-- **Fixes** - PLAY past 1/6 with the game behind a junction; SETUP's notes for the Desktop and OneDrive; a warning for Intel drivers that lose the picture; the projector fits a smaller screen at 125 % / 150 % scaling.
+- **Fixes** - PLAY past 1/6 with the game behind a junction; SETUP's note for a kit or game in OneDrive; a warning for Intel drivers that lose the picture; the projector fits a smaller screen at 125 % / 150 % scaling.
 
 ## New in Kit 9.4
 

@@ -30,8 +30,8 @@ NEW IN KIT 9.5
   - SETTINGS: SAVE LOGS (a ZIP in your Downloads folder) and AUTO LOGS (OFF / ON).
   - A game still running from the last start: PLAY asks whether to end it, instead of refusing - never a
     game this PC hosts for other players. A crash never closes the projector.
-  - PLAY no longer stops at 1/6 with the game folder reached through a junction; SETUP notes a kit or game on
-    the Desktop or in OneDrive, and skips download marks; an Intel driver that loses the game's picture gets a
+  - PLAY no longer stops at 1/6 with the game folder reached through a junction; SETUP notes a kit or game in
+    OneDrive, and skips download marks; an Intel driver that loses the game's picture gets a
     warning; the projector fits a screen smaller than its window (125 % / 150 % scaling).
   - Updating from kit 9.4: SETUP's UPDATE, then yes to set up the game. Your clubs, keys, settings and sign-in stay.
 
