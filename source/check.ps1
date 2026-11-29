@@ -180,6 +180,9 @@ if ($LASTEXITCODE) { $failed += 'the English pictures: only Sega''s exact pictur
 if ($LASTEXITCODE) { $failed += 'patience: Sega''s link limits raised only on their bytes, Windows takes the waiting time' }
 & (Join-Path $PSScriptRoot 'build\test_olddriver.exe')
 if ($LASTEXITCODE) { $failed += 'the old Intel driver warning: only Intel before 31.0.101.5590, its three texts' }
+$errs = $null                             # the warning box's PowerShell script, through PowerShell's own parser
+[void][Management.Automation.Language.Parser]::ParseInput((& (Join-Path $PSScriptRoot 'build\test_olddriver.exe') script | Out-String), [ref]$null, [ref]$errs)
+if ($LASTEXITCODE -or $errs) { $failed += "the old Intel driver warning: its box's PowerShell script parses ($errs)" }
 & $py -I (Join-Path $PSScriptRoot 'test_crash_dump.py')
 if ($LASTEXITCODE) { $failed += 'a crash leaves its memory snapshots (lean + full) in data\dumps' }
 

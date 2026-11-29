@@ -2,6 +2,7 @@
  * drivers get the warning, and the warning's three texts.
  *   cl /nologo /W3 test_olddriver.c && test_olddriver.exe */
 #include <stdio.h>
+#include <string.h>
 #include <wchar.h>
 #include "olddriver.h"
 
@@ -14,7 +15,7 @@ static int old(unsigned long vendor, unsigned a, unsigned b, unsigned c, unsigne
     return old_intel_driver(vendor, (unsigned long)a << 16 | b, (unsigned long)c << 16 | d);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     static const wchar_t link[] =
         L"https://www.intel.com/content/www/us/en/download/864990/intel-11th-14th-gen-processor-graphics-windows.html";
@@ -49,6 +50,34 @@ int main(void)
               "each text, formatted with the longest version, fits wccfk.c's buffer and shows the version");
         CHECK(wcsstr(t, link) != NULL, "each text has Intel's download page");
         CHECK(wcsstr(t, L"31.0.101.5590") != NULL, "each text names the first good version");
+    }
+    for (i = 0; i < 3; i++) {
+        static const wchar_t *const ask[3] = { L"Open Intel's download page now?",
+                                               L"Aprire ora la pagina di download di Intel?",
+                                               L"\u4eca\u3059\u3050 Intel \u306e\u30c0\u30a6\u30f3\u30ed\u30fc\u30c9"
+                                               L"\u30da\u30fc\u30b8\u3092\u958b\u304d\u307e\u3059\u304b\uff1f" };
+        size_t lt = wcslen(old_driver_text[i][1]), la = wcslen(ask[i]);
+        CHECK(lt > la && !wcscmp(old_driver_text[i][1] + lt - la, ask[i]), "each text ends asking to open the page");
+    }
+    /* the box's PowerShell: Yes / No, its words only from the environment, Yes opens only Intel's page */
+    CHECK(!wcscmp(OLD_DRIVER_URL, link), "the box opens the page the texts show");
+    CHECK(wcsstr(old_driver_cmd, L"-ArgumentList 'https://www.intel.com/content/www/us/en/download/864990/"
+                                 L"intel-11th-14th-gen-processor-graphics-windows.html' ") != NULL &&
+          !wcsstr(wcsstr(old_driver_cmd, L"https://") + 8, L"https://"),
+          "the command opens Intel's page, nothing else");
+    CHECK(wcsstr(old_driver_cmd, L"'YesNo', 'Warning'") && wcsstr(old_driver_cmd, L"$env:WCCF_OLD_DRIVER_TEXT, "
+          L"$env:WCCF_OLD_DRIVER_TITLE"), "Yes / No, the words from the environment");
+    CHECK(wcschr(old_driver_cmd, L'"') && wcschr(wcschr(old_driver_cmd, L'"') + 1, L'"') ==
+          old_driver_cmd + wcslen(old_driver_cmd) - 1, "the script is one quoted argument, no quote inside");
+    CHECK(wcslen(old_driver_cmd) < 32767, "it fits a command line");
+    CHECK(!strcmp(old_driver_choice(6), "Yes - Intel's download page opened") &&
+          !strncmp(old_driver_choice(7), "No", 2) && !strncmp(old_driver_choice(8), "Yes - but", 9) &&
+          !strncmp(old_driver_choice(1), "the box ended", 13),
+          "the box's exit codes, as the log says them");
+    if (argc > 1 && !strcmp(argv[1], "script")) {      /* check.ps1 parses it with PowerShell's own parser */
+        const wchar_t *q = wcschr(old_driver_cmd, L'"') + 1;
+        printf("%.*ls\n", (int)(wcslen(q) - 1), q);
+        return g_fail ? 1 : 0;
     }
     CHECK(wcsstr(old_driver_text[1][1], L"Aggiorna il driver grafico Intel") != NULL, "the Italian text is Italian");
     CHECK(wcschr(old_driver_text[2][1], 0x30c9) != NULL, "the Japanese text is Japanese");

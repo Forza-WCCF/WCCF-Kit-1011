@@ -19,7 +19,7 @@ NEW IN KIT 9.5
     Intel graphics driver older than 31.0.101.5590 the picture turns black a few minutes in, or after you create a
     club, while the music and the buttons go on. Update the Intel graphics driver to 31.0.101.5590 or newer:
     https://www.intel.com/content/www/us/en/download/864990/intel-11th-14th-gen-processor-graphics-windows.html
-    The kit now shows a message at the start when this PC has such a driver.
+    The kit now shows a message at the start when this PC has such a driver, and opens that page if you answer Yes.
   - Updating from kit 9.4: SETUP's UPDATE, then yes to set up the game. Your clubs, keys, settings and sign-in stay.
 
 NEW IN KIT 9.4

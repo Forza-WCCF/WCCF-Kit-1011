@@ -37,7 +37,7 @@
  *    shadow maps and motion blur, patched in the game before
  *    it draws - see "graphics";
  *  - one line on the game's graphics card, its driver and Windows' D3D9-on-12
- *    layer (Intel 12th-gen and later graphics, #89), and a warning to update
+ *    layer (older Intel drivers of 12th-gen and later graphics, #89), and a warning to update
  *    an Intel driver that loses the picture there - see hook_CreateDevice.
  *
  * Load method : the game's renamed import (wccfk.dll in its folder; no process injection).
@@ -1587,10 +1587,11 @@ static void msaa_apply(IDirect3D9 *d3d)
             n == g_msaa_want ? "" : " - the graphics card cannot, the next level down");
 }
 
-/* Intel's 12th-gen and later graphics have no Direct3D 9 driver: Windows runs Direct3D 9 there through its D3D9-on-12
- * layer (d3d9on12.dll, loaded by d3d9.dll; #89, an N100 player's logs).  Intel drivers up to 31.0.101.5445 lose the
- * game's device there ("D3D12: Removing Device.") a few minutes in; 31.0.101.5590 and later do not (#89, a VM with an
- * N100's graphics, 2026-11-29).
+/* Older Intel drivers for 12th-gen and later graphics have no Direct3D 9 driver of their own: Windows runs Direct3D 9
+ * there through its D3D9-on-12 layer (d3d9on12.dll, loaded by d3d9.dll; #89, an N100 player's logs); 32.0.101.7088 has
+ * one (igdumdim32.dll, no layer; a VM, 2026-11-29).  Intel drivers up to 31.0.101.5445 lose the game's device there
+ * ("D3D12: Removing Device.") a few minutes in; 31.0.101.5590 and later do not (#89, a VM with an N100's graphics,
+ * 2026-11-29).
  * So the game's IDirect3D9::CreateDevice (vtable slot 16) is wrapped to write one line per device (the adapter, the
  * driver and its version, the layer yes / no, the flags, CreateDevice's result) and, when the new device is on the
  * layer (it answers IDirect3DDevice9On12) with such an Intel driver, to tell the player to update it
@@ -1605,30 +1606,43 @@ static pfn_CreateDevice real_CreateDevice;
 /* An Intel driver that loses the device on the layer (olddriver.h): the player is told while the picture still draws,
  * in a box of its own (the game goes on), once per run - seat 1 and the projector both make devices.  The first of the
  * game's programs to make the named event shows it; each keeps its handle, so the event lasts until the run ends.
- * The box is Windows' own (not on top), shown by a PowerShell of its own, never a window of the game's: debugger.py
- * ends the run when the game has no window left, keyboard.py presses the game's keys while a game window is in front
- * (Enter on the box would be START), the panel takes the game's biggest window.  Its words go in its environment, so
- * the command line holds no text.  Returns 0, or why it could not start. */
+ * The box is a PowerShell of its own (olddriver.h old_driver_cmd), never a window of the game's: debugger.py ends the
+ * run when the game has no window left, keyboard.py presses the game's keys while a game window is in front (Enter on
+ * the box would be START), the panel takes the game's biggest window.  Its words go in its environment. */
+static DWORD WINAPI old_driver_answer(LPVOID proc)        /* the player's Yes or No, in the log once the box ends */
+{
+    DWORD code = 0;
+    WaitForSingleObject(proc, INFINITE);
+    GetExitCodeProcess(proc, &code);
+    logline("graphics: the old Intel driver warning: %s (exit code %lu)", old_driver_choice(code), code);
+    CloseHandle(proc);
+    return 0;
+}
+
+/* 0, or why the box could not start */
 static DWORD old_driver_box(const wchar_t *title, const wchar_t *text)
 {
     static const wchar_t ps[] = L"\\WindowsPowerShell\\v1.0\\powershell.exe";
-    wchar_t exe[MAX_PATH], cmd[] = L"powershell.exe -NoProfile -NonInteractive -Command \"Add-Type -AssemblyName "
-        L"System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show($env:WCCF_OLD_DRIVER_TEXT, "
-        L"$env:WCCF_OLD_DRIVER_TITLE, 'OK', 'Warning')\"";
+    wchar_t exe[MAX_PATH], cmd[sizeof old_driver_cmd / sizeof old_driver_cmd[0]];     /* CreateProcessW writes in it */
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
     UINT n = GetSystemDirectoryW(exe, MAX_PATH);       /* a full path: never a powershell.exe in the game's folder */
+    HANDLE t;
     DWORD err = 0;
     if (!n || n + sizeof ps / sizeof ps[0] > MAX_PATH)
         return ERROR_PATH_NOT_FOUND;
     memcpy(exe + n, ps, sizeof ps);
+    memcpy(cmd, old_driver_cmd, sizeof cmd);
     ZeroMemory(&si, sizeof si);
     si.cb = sizeof si;
     SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TITLE", title);
     SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TEXT", text);
     if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
         CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
+        if ((t = CreateThread(NULL, 0, old_driver_answer, pi.hProcess, 0, NULL)) != NULL)
+            CloseHandle(t);
+        else
+            CloseHandle(pi.hProcess);                  /* the box still shows; only its answer goes unlogged */
     } else
         err = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
     SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TITLE", NULL);
