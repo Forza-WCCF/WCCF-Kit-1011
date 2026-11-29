@@ -80,6 +80,7 @@ Build-C 'hook\test_wholemsg.c' "$obj\test_wholemsg.exe" ''
 Build-C 'hook\test_jvs.c' "$obj\test_jvs.exe" ''
 Build-C 'hook\test_pictures.c' "$obj\test_pictures.exe" ''
 Build-C 'hook\test_patience.c' "$obj\test_patience.exe" ''
+Build-C 'hook\test_olddriver.c' "$obj\test_olddriver.exe" ''
 Build-C 'crashme.c' "$obj\crashme.exe" ''
 Build-C 'spin.c' "$obj\zz_spin.exe" ''
 

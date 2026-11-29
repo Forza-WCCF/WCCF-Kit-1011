@@ -35,7 +35,10 @@
  *    instead of ending in Error 3000: see "patience";
  *  - SETTINGS > GRAPHICS' NEXT START rows (2026-10-18): anti-aliasing, the
  *    shadow maps and motion blur, patched in the game before
- *    it draws - see "graphics".
+ *    it draws - see "graphics";
+ *  - one line on the game's graphics card, its driver and Windows' D3D9-on-12
+ *    layer (older Intel drivers of 12th-gen and later graphics, #89), and a warning to update
+ *    an Intel driver that loses the picture there - see hook_CreateDevice.
  *
  * Load method : the game's renamed import (wccfk.dll in its folder; no process injection).
  * Hook method : IAT patch of the game module's imports (in-process), by name
@@ -45,14 +48,16 @@
 #include <windows.h>
 #include <winioctl.h>
 #define COBJMACROS
-#include <d3d9.h>        /* graphics: the anti-alias check only, called through the game's own d3d9 - never linked */
+#include <d3d9.h>        /* graphics: the anti-alias check and the CreateDevice wrapper, through the game's own d3d9 - never linked */
 #include <stdio.h>
+#include <stddef.h>     /* offsetof: the vtable slots, checked against d3d9.h */
 #include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
 #include "winmm_fwd.h"   /* forwards the game's 3 timer functions to Windows' own winmm */
 #include "jvs.h"         /* the I/O board's guards: the error mark off, late answers dropped (2026-10-15) */
 #include "pictures.h"    /* English pictures handed to the game as it loads Sega's (2026-10-15) */
+#include "olddriver.h"   /* Intel drivers that lose the device on the D3D9-on-12 layer, the player's warning (#89) */
 #pragma comment(lib, "user32.lib")   /* the overlay: EnumWindows, to see the game's window */
 
 /* ---- logging ----------------------------------------------------------- */
@@ -1582,10 +1587,164 @@ static void msaa_apply(IDirect3D9 *d3d)
             n == g_msaa_want ? "" : " - the graphics card cannot, the next level down");
 }
 
+/* Older Intel drivers for 12th-gen and later graphics have no Direct3D 9 driver of their own: Windows runs Direct3D 9
+ * there through its D3D9-on-12 layer (d3d9on12.dll, loaded by d3d9.dll; #89, an N100 player's logs); 32.0.101.7088 has
+ * one (igdumdim32.dll, no layer; a VM, 2026-11-29).  Intel drivers up to 31.0.101.5445 lose the game's device there
+ * ("D3D12: Removing Device.") a few minutes in; 31.0.101.5590 and later do not (#89, a VM with an N100's graphics,
+ * 2026-11-29).
+ * So the game's IDirect3D9::CreateDevice (vtable slot 16) is wrapped to write one line per device (the adapter, the
+ * driver and its version, the layer yes / no, the flags, CreateDevice's result) and, when the new device is on the
+ * layer (it answers IDirect3DDevice9On12) with such an Intel driver, to tell the player to update it
+ * (old_driver_warning). */
+#define SLOT_CREATEDEVICE (offsetof(IDirect3D9Vtbl, CreateDevice) / sizeof(void *))
+typedef char slot_createdevice_is_16[SLOT_CREATEDEVICE == 16 ? 1 : -1];      /* d3d9.h's IDirect3D9 */
+
+typedef HRESULT (WINAPI *pfn_CreateDevice)(IDirect3D9 *, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS *,
+                                           IDirect3DDevice9 **);
+static pfn_CreateDevice real_CreateDevice;
+
+/* An Intel driver that loses the device on the layer (olddriver.h): the player is told while the picture still draws,
+ * in a box of its own (the game goes on), once per run - seat 1 and the projector both make devices.  The first of the
+ * game's programs to make the named event shows it; each keeps its handle, so the event lasts until the run ends.
+ * The box is a PowerShell of its own (olddriver.h old_driver_cmd), never a window of the game's: debugger.py ends the
+ * run when the game has no window left, keyboard.py presses the game's keys while a game window is in front (Enter on
+ * the box would be START), the panel takes the game's biggest window.  Its words go in its environment. */
+static DWORD WINAPI old_driver_answer(LPVOID proc)        /* the player's Yes or No, in the log once the box ends */
+{
+    DWORD code = 0;
+    WaitForSingleObject(proc, INFINITE);
+    GetExitCodeProcess(proc, &code);
+    logline("graphics: the old Intel driver warning: %s (exit code %lu)", old_driver_choice(code), code);
+    CloseHandle(proc);
+    return 0;
+}
+
+/* 0, or why the box could not start */
+static DWORD old_driver_box(const wchar_t *const words[4], const wchar_t *text)
+{
+    static const wchar_t ps[] = L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+    wchar_t exe[MAX_PATH], cmd[sizeof old_driver_cmd / sizeof old_driver_cmd[0]];     /* CreateProcessW writes in it */
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    UINT n = GetSystemDirectoryW(exe, MAX_PATH);       /* a full path: never a powershell.exe in the game's folder */
+    HANDLE t;
+    DWORD err = 0;
+    if (!n || n + sizeof ps / sizeof ps[0] > MAX_PATH)
+        return ERROR_PATH_NOT_FOUND;
+    memcpy(exe + n, ps, sizeof ps);
+    memcpy(cmd, old_driver_cmd, sizeof cmd);
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TITLE", words[0]);
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TEXT", text);
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_YES", words[2]);
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_NO", words[3]);
+    if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        if ((t = CreateThread(NULL, 0, old_driver_answer, pi.hProcess, 0, NULL)) != NULL)
+            CloseHandle(t);
+        else
+            CloseHandle(pi.hProcess);                  /* the box still shows; only its answer goes unlogged */
+    } else
+        err = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TITLE", NULL);
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TEXT", NULL);
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_YES", NULL);
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_NO", NULL);
+    return err;
+}
+
+static void old_driver_warning(const D3DADAPTER_IDENTIFIER9 *id)
+{
+    static LONG once = 0;
+    unsigned a = HIWORD(id->DriverVersion.HighPart), b = LOWORD(id->DriverVersion.HighPart),
+             c = HIWORD(id->DriverVersion.LowPart), d = LOWORD(id->DriverVersion.LowPart);
+    int words = old_driver_words(GetUserDefaultUILanguage());
+    wchar_t ver[48], msg[1024];
+    HANDLE ev;
+    DWORD err;
+    if (InterlockedExchange(&once, 1))
+        return;
+    ev = CreateEventA(NULL, TRUE, FALSE, "Local\\wccfk_old_intel_driver");     /* never closed: see above */
+    if (ev && GetLastError() == ERROR_ALREADY_EXISTS) {
+        logline("graphics: Intel driver %u.%u.%u.%u is older than 31.0.101.5590 on the D3D9-on-12 layer - the "
+                "warning was shown by another of the game's programs this run", a, b, c, d);
+        return;
+    }
+    _snwprintf(ver, 47, L"%u.%u.%u.%u", a, b, c, d);
+    ver[47] = 0;
+    _snwprintf(msg, 1023, old_driver_text[words][1], ver);
+    msg[1023] = 0;
+    err = old_driver_box(old_driver_text[words], msg);
+    if (err)
+        logline("graphics: Intel driver %u.%u.%u.%u is older than 31.0.101.5590 on the D3D9-on-12 layer - the picture "
+                "goes black a few minutes in (#89); the warning could not start (powershell.exe, error %lu)",
+                a, b, c, d, err);
+    else
+        logline("graphics: Intel driver %u.%u.%u.%u is older than 31.0.101.5590 on the D3D9-on-12 layer - the picture "
+                "goes black a few minutes in (#89); the player is told to update it (a message box from "
+                "powershell.exe)",
+                a, b, c, d);
+}
+
+/* d3d9on12.h's IID_IDirect3DDevice9On12, here so the build needs neither d3d12.h nor dxguid.lib */
+static const GUID iid_device9on12 = { 0xe7fda234, 0xb589, 0x4049, { 0x94, 0x0d, 0x88, 0x78, 0x97, 0x75, 0x31, 0xc8 } };
+
+static HRESULT WINAPI hook_CreateDevice(IDirect3D9 *d3d, UINT adapter, D3DDEVTYPE type, HWND wnd, DWORD flags,
+                                        D3DPRESENT_PARAMETERS *pp, IDirect3DDevice9 **dev)
+{
+    static LONG said = 0;
+    D3DADAPTER_IDENTIFIER9 id;
+    HRESULT hr;
+    void *q = NULL;
+    int id_ok, on12 = 0;
+    ZeroMemory(&id, sizeof id);
+    id_ok = SUCCEEDED(IDirect3D9_GetAdapterIdentifier(d3d, adapter, 0, &id));
+    hr = real_CreateDevice(d3d, adapter, type, wnd, flags, pp, dev);
+    /* this device, not the process: a hybrid PC's native device may share the process with the layer */
+    if (SUCCEEDED(hr) && dev && *dev && SUCCEEDED(IDirect3DDevice9_QueryInterface(*dev, &iid_device9on12, &q))) {
+        on12 = 1;
+        ((IUnknown *)q)->lpVtbl->Release((IUnknown *)q);
+    }
+    if (InterlockedIncrement(&said) <= 4)                      /* the game's device, the panel's throwaway one */
+        logline("graphics: device on \"%.120s\" vendor %04lX device %04lX driver %.60s %u.%u.%u.%u, d3d9on12.dll loaded: %s, "
+                "on D3D9-on-12 (the device answers IDirect3DDevice9On12): %s, flags 0x%lX, CreateDevice hr=0x%08lX",
+                id_ok ? id.Description : "(no adapter identifier)", (unsigned long)id.VendorId,
+                (unsigned long)id.DeviceId, id.Driver, HIWORD(id.DriverVersion.HighPart),
+                LOWORD(id.DriverVersion.HighPart), HIWORD(id.DriverVersion.LowPart), LOWORD(id.DriverVersion.LowPart),
+                GetModuleHandleA("d3d9on12.dll") ? "yes" : "no", FAILED(hr) ? "-" : on12 ? "yes" : "no",
+                (unsigned long)flags, (unsigned long)hr);
+    if (on12 && id_ok &&
+        old_intel_driver(id.VendorId, (unsigned long)id.DriverVersion.HighPart, id.DriverVersion.LowPart))
+        old_driver_warning(&id);
+    return hr;
+}
+
+/* slot 16 of the IDirect3D9 vtable (shared by every IDirect3D9 of that d3d9.dll), once; under the log's lock, so two
+ * threads in Direct3DCreate9 patch it once, and real_CreateDevice is set before the slot points at the wrapper */
+static void hook_create_device(IDirect3D9 *d3d)
+{
+    void **vt = *(void ***)d3d;
+    DWORD prot;
+    EnterCriticalSection(&g_lock);
+    if (real_CreateDevice || vt[SLOT_CREATEDEVICE] == (void *)hook_CreateDevice)
+        ;
+    else if (!VirtualProtect(&vt[SLOT_CREATEDEVICE], sizeof(void *), PAGE_READWRITE, &prot))
+        logline("graphics: CreateDevice not wrapped - its table is not writable");
+    else {
+        real_CreateDevice = (pfn_CreateDevice)vt[SLOT_CREATEDEVICE];
+        InterlockedExchangePointer(&vt[SLOT_CREATEDEVICE], (void *)hook_CreateDevice);    /* a full barrier */
+        VirtualProtect(&vt[SLOT_CREATEDEVICE], sizeof(void *), prot, &prot);
+    }
+    LeaveCriticalSection(&g_lock);
+}
+
 static IDirect3D9 *WINAPI hook_Direct3DCreate9(UINT sdk)
 {
     IDirect3D9 *d3d = real_Direct3DCreate9(sdk);
     if (d3d)
+        hook_create_device(d3d);
+    if (d3d && g_msaa_want)                                    /* msaa_apply with 0 would patch anti-alias off */
         msaa_apply(d3d);
     return d3d;
 }
@@ -1608,6 +1767,9 @@ static void install_graphics(HMODULE exe)
     DWORD n = GetEnvironmentVariableA("WCCF_MSAA", v, sizeof(v));
     if (!is_client())
         return;
+    /* every start: the CreateDevice wrapper above (the adapter line, the old Intel driver warning) */
+    if (!(real_Direct3DCreate9 = (pfn_Direct3DCreate9)patch_iat(exe, "d3d9.dll", "Direct3DCreate9", hook_Direct3DCreate9)))
+        logline("graphics: this program does not import Direct3DCreate9 - no device line, no anti-alias check");
     if (exe != (HMODULE)(UINT_PTR)0x00400000) {
         logline("graphics: the game is not at its usual address - every GRAPHICS change left out");
         return;
@@ -1616,12 +1778,11 @@ static void install_graphics(HMODULE exe)
         if (!lstrcmpiA(v, "off"))
             logline("graphics: anti-alias off %s", msaa_ask(0) ? "(the seat and the projector)"
                                                                : "refused - not the original code at 0x4BD906");
-        else if ((g_msaa_want = atoi(v)) == 2 || g_msaa_want == 4 || g_msaa_want == 8) {
-            if (!(real_Direct3DCreate9 = (pfn_Direct3DCreate9)patch_iat(exe, "d3d9.dll", "Direct3DCreate9",
-                                                                        hook_Direct3DCreate9)))
-                logline("graphics: anti-alias %dx refused - this program does not import Direct3DCreate9", g_msaa_want);
-        } else
+        else if ((g_msaa_want = atoi(v)) != 2 && g_msaa_want != 4 && g_msaa_want != 8) {
+            g_msaa_want = 0;
             logline("graphics: WCCF_MSAA=%s is not off, 2, 4 or 8 - the game's own", v);
+        } else if (!real_Direct3DCreate9)
+            logline("graphics: anti-alias %dx refused - this program does not import Direct3DCreate9", g_msaa_want);
     }
     if (env_is("WCCF_SHADOWS", "low")) {
         BYTE call[8] = { 0xE8, 0, 0, 0, 0, 0x90, 0x90, 0x90 };          /* call shadow_size_cmp; nop x3 */

@@ -14,6 +14,14 @@ WHAT IT IS
   or a game controller's buttons, SETTINGS, and CLUB CARD, your club card and your other clubs.
   The kit holds none of Sega's files. Everything that comes from the game is made by setup from YOUR copy.
 
+NEW IN KIT 9.5
+  - Laptops and PCs with Intel graphics from the 12th generation on (Iris Xe, Arc, N100, N200 and the like): with an
+    Intel graphics driver older than 31.0.101.5590 the picture turns black a few minutes in, or after you create a
+    club, while the music and the buttons go on. Update the Intel graphics driver to 31.0.101.5590 or newer:
+    https://www.intel.com/content/www/us/en/download/864990/intel-11th-14th-gen-processor-graphics-windows.html
+    The kit now shows a message at the start when this PC has such a driver, and opens that page if you answer Yes.
+  - Updating from kit 9.4: SETUP's UPDATE, then yes to set up the game. Your clubs, keys, settings and sign-in stay.
+
 NEW IN KIT 9.4
   - SETUP with English on no longer warns "control_Release.exe is not the Rev D file this kit was tested with": that
     was the kit's own English in the server's program, and SETUP now says so.
