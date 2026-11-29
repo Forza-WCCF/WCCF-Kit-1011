@@ -47,8 +47,11 @@ answer(True, rc=3)                                   # the card rule refused (a 
 assert not play.end_leftover(BUSY, True) and stops == [(False, True)] and said[-1].startswith("Already running")
 n += 1
 
-assert play.message_box("YesNo")[-1].endswith("'WCCF 2010-11', 'YesNo')") and \
-    play.message_box("OK")[0] == "powershell.exe", "the box is #92's PowerShell message box"
+assert play.message_box("YesNo")[-1].endswith("'WCCF 2010-11', 'YesNo', 'Question', 'No', 'DefaultDesktopOnly')") and \
+    play.message_box("OK")[-1].endswith("'OK', 'Information', 'OK', 'DefaultDesktopOnly')") and \
+    play.message_box("OK")[0] == "powershell.exe", "the box: #92's PowerShell message box, on top, Yes/No's default No"
+assert not play.BOX_FLAGS & 0x00000008 and play.BOX_FLAGS & 0x08000000, \
+    "never DETACHED_PROCESS (a detached PowerShell ends at once and shows nothing - Kit 9.5's review)"
 with open(os.path.join(KIT, "code", "play.py"), encoding="utf-8") as f:
     src = f.read()
 assert "if not end_leftover(busy, server_here):\n            return 3" in src, "play() no longer asks at a busy start"
