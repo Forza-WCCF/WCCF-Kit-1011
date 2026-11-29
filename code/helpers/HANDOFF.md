@@ -7,6 +7,7 @@
 | `console.py` | switches off QuickEdit in a console window: a click there would freeze the program writing to it (it froze the server once) |
 | `hook.py` | renames the game programs' import of `WINMM.dll` to the kit's own `wccfk.dll`, and back (setup.py, english.py) - the antivirus fix |
 | `defender.py` | setup's Windows Defender step: with the player's Yes to Windows' own prompt, the game's folders (extracted\, seat1\, misc\ - never one above) are left out of Defender's scans, so its machine learning cannot delete the changed game program as a "trojan" (it did, 2026-11-18); undo puts them back; `data\defender.json` remembers; nothing is asked where Defender is not the antivirus (or under Wine) |
+| `system.ps1` | this PC's facts for a report, `data\logs\system.txt` ("key: value" lines, packed by SEND LOGS / SAVE LOGS): Windows and its build, languages, CPU, RAM, each graphics adapter (PCI VEN/DEV, driver version and date, DriverStore package, the primary display's), displays, scale, touch, sound, `d3dx9_40.dll`, DXVK-style `d3d9/dxgi/d3d11.dll` beside the game, free space, OneDrive/Desktop (yes/no), antivirus, Defender exclusions, power; play.py starts it at every start without waiting, it stops itself after 15 s; never the PC's or user's name, serials, addresses or folder paths |
 
 ## Careful
 - `panel.py` takes `data\` and `PLAY.exe` from `kit_common` - play.py starts it with neither, so that is what runs.
