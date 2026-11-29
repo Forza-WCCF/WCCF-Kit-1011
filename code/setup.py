@@ -274,6 +274,29 @@ def patched_client(game):
     return bytes(data)
 
 
+def risky_place(path):
+    """where a folder should not be (#95): "in a OneDrive folder" (OneDrive can lock files or keep them online only),
+    "on the Desktop", else None.  Only a note: the kit works there while OneDrive leaves the files alone."""
+    p = os.path.normcase(os.path.abspath(path))
+    parts = p.split(os.sep)
+    drives = [os.path.normcase(os.path.abspath(v)) for v in
+              (os.environ.get(k) for k in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")) if v]
+    if any(x.startswith("onedrive") for x in parts) or any(p == d or p.startswith(d + os.sep) for d in drives):
+        return "in a OneDrive folder"
+    if "desktop" in parts:
+        return "on the Desktop"
+    return None
+
+
+def place_notes(game):
+    for what, path in (("the game folder", game), ("the kit's folder", K.KIT)):
+        where = risky_place(path)
+        if where:
+            note("%s is %s (%s). OneDrive (which often holds the Desktop too) can lock the game's files or keep "
+                 "them online only, and the game may then fail to start. A plain folder such as C:\\WCCF is safest."
+                 % (what, where, path))
+
+
 def check_game(game):
     if K.game_processes(game):
         raise Failed("the game is running - close its window first, then run setup again")
@@ -598,6 +621,7 @@ def main(argv):
             undo(game)
             return 0
         check_game(game)
+        place_notes(game)
         print("Windows Defender:")              # before any changed program is written (helpers\defender.py)
         D.ensure(game, ok, note)
         setup_extracted(game)

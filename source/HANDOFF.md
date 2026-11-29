@@ -50,6 +50,7 @@ The source of every compiled program the kit ships, the scripts that build, chec
 | `test_setup_kit_english.py` | SETUP on a game another copy of the kit made English: the kit's English or Italian found in client_Release.exe, so SETUP says so instead of "not Rev D" |
 | `test_setup_zone.py` | a game copy with Windows' `Zone.Identifier` marks and a `[SYSTEM]` folder: neither is linked into `seat1\`, an earlier one is removed |
 | `test_english_no_data.py` | the language buttons with the kit's `data\` renamed: they say it is missing, and English/Italian stop before building when a changed game file has no backup |
+| `test_setup_place.py` | the game or kit on the Desktop or under OneDrive: SETUP notes it (never refuses); a plain folder gets no note |
 | `test_witness.py` | the server's witness (a card per finished match): who sat where (leases.json, a seat freed a moment ago, one address with two accounts), what goes to the website (a session's start, each match's start, its end), refusals, out of reach and tried again, files to done\ and never sent twice, the secret in no line, no secret = not started |
 | `test_take_seat.py` | the seat an online PC takes from the seat desk's answer, and where its projector connects (control, the server's projector relay, or none) |
 | `test_wallet_transferred.py` | after a manager transfer the old card shows as transferred |
