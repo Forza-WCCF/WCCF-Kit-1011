@@ -16,7 +16,8 @@ The view (data\club_view.txt) is ASCII lines for the overlay's ASCII font:
   link|CARD|CARD|VALUE                     two of the club's players whose link the game draws as a line: 151-200
                                            thin white, 201-254 thick white, 255 gold (the FORMATION board's lines)
   session|open / closed / cut / new / none / unreadable      the slot's card session (kit_common.card_session)
-  backup|WHEN
+  backup|WHEN|FILE|CLUB                    the slot card's own backups, newest first (2026-11-29: FILE and CLUB for
+                                           the CLUB CARD panel's USE - a backup can hold a club switched away from)
   wallet|FILE|CLUB|SUMMARY[|transferred]   your other cards (wallet.py), with every state; "transferred": a
                                            used-up card the game will not play again (no PLAY THIS CLUB for it)
 Field meanings checked against the game's own CLUB TEAM DATA screen for the test club (2026-10-06): contract left
@@ -129,16 +130,18 @@ def build(card=CARD, catalogue=CATALOGUE, backups=BACKUPS, running=RUNNING, card
     the player switch to another card (never locked out)"""
     from cards import wallet as W                              # here: club_wallet uses this module's names
     lines = []
-    found = sorted((f for f in os.listdir(backups) if f.endswith(".bak")), reverse=True) \
-        if os.path.isdir(backups) else []
+    base = os.path.basename(card) + "."        # this card's own: a manager transfer's NAME.new.bin backups sort
+    found = sorted((f for f in os.listdir(backups) if f.startswith(base) and f.endswith(".bak")), reverse=True) \
+        if os.path.isdir(backups) else []       # first by name and were shown as the newest (seen 2026-11-29)
     back = [stamp(os.path.getmtime(os.path.join(backups, f))) for f in found[:6]]
+    backs = ["%s|%s|%s" % (when, f, W.club_label(os.path.join(backups, f))[0] or "-") for when, f in zip(back, found)]
     try:
         since = os.path.getmtime(running)
     except OSError:
         since = None
     session, bad = K.card_session(card, since)
     folder = cards or os.path.join(os.path.dirname(card), "cards")
-    tail = ["session|%s" % session] + ["backup|" + b for b in back] + \
+    tail = ["session|%s" % session] + ["backup|" + b for b in backs] + \
            ["wallet|%s|%s|%s%s" % (f, name or "-", summary, "|transferred" if W.used_up(os.path.join(folder, f)) else "")
             for f, name, summary in W.wallet(folder)]
     if session == "none":

@@ -12,6 +12,8 @@
 //       size:W,H         the window's client size: the panel writes its frame dump (wccfpanel_frame.bmp, beside
 //                        this exe) once a new size has held for 10 frames
 //       copy:NAME        wccfpanel_frame.bmp copied to NAME
+//       shot:NAME        the panel's next composed frame as NAME.bmp beside this exe - with WCCFPANEL_SHOT=1
+//                        (2026-11-29: an off-screen window cannot be pictured by Windows)
 //       connect:PORT     a TCP link from this program to 127.0.0.1:PORT - the game's link to the server (20002) for
 //                        the panel's link watch (source\test_link_close.py)
 //       disconnect       that link closed
@@ -84,6 +86,12 @@ static int step(const char *s, const char *dir)
     }
     if (!strncmp(s, "key:", 4)) { post_key((WPARAM)atoi(s + 4)); return 150; }
     if (!strncmp(s, "size:", 5) && sscanf(s + 5, "%d,%d", &a, &b) == 2) { client_size(a, b); return 600; }
+    if (!strncmp(s, "shot:", 5)) {             // the panel writes it (WCCFPANEL_SHOT=1): its canvas is its own swap chain
+        char req[MAX_PATH]; FILE *f;
+        _snprintf(req, MAX_PATH, "%s\\wccfpanel_shot.request", dir); req[MAX_PATH - 1] = 0;
+        if ((f = fopen(req, "wb")) != NULL) { fprintf(f, "%s\\%s.bmp\n", dir, s + 5); fclose(f); }
+        return 400;
+    }
     if (!strncmp(s, "copy:", 5)) {
         char from[MAX_PATH], to[MAX_PATH];
         _snprintf(from, MAX_PATH, "%s\\wccfpanel_frame.bmp", dir); from[MAX_PATH - 1] = 0;
@@ -100,7 +108,7 @@ int main(int argc, char **argv)
     char dir[MAX_PATH], *sl;
     WNDCLASSA wc; IDirect3D9 *d3d; IDirect3DDevice9 *dev = NULL; D3DPRESENT_PARAMETERS pp;
     int next = 2; DWORD due;
-    if (argc < 2) { printf("fakegame.exe PANEL.dll [wait:MS click:X,Y move:X,Y close type:TEXT key:VK size:W,H copy:NAME connect:PORT disconnect ...]\n"); return 2; }
+    if (argc < 2) { printf("fakegame.exe PANEL.dll [wait:MS click:X,Y move:X,Y close type:TEXT key:VK size:W,H copy:NAME shot:NAME connect:PORT disconnect ...]\n"); return 2; }
     GetModuleFileNameA(NULL, dir, MAX_PATH);
     sl = strrchr(dir, '\\'); if (sl) *sl = 0;
 

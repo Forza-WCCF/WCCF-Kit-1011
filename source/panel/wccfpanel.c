@@ -3246,7 +3246,8 @@ static void keys_hover(int x, int y)
 #define CMP_CLUB_X 1261.0f
 #define CONTROL_PORT 20002               // the server's port (play.py CONTROL_PORT)
 enum { CS_NONE, CS_UNREADABLE, CS_NEW, CS_OPEN, CS_CUT, CS_CLOSED };
-struct SetStatus { int link; char peer[16]; int card, bad, nback, english, proj, projup; ULONGLONG saved, backup; DWORD at; };
+struct SetStatus { int link; char peer[16], host[16]; int card, bad, nback, english, proj, projup; ULONGLONG saved, backup;
+                  DWORD at; };           // host: data\hosting.txt - this PC hosts at that address ("" = not)
 static struct SetStatus g_st;            // refreshed by the board thread about once a second while the panel is open
 static char g_data_dir[MAX_PATH], g_panel_path[MAX_PATH], g_panel_tmp[MAX_PATH];
 // the club card in play (set_init): the slot (data\save\seat1_club.bin) - or, online and signed in, the account's own
@@ -3263,6 +3264,10 @@ static int  g_on_online = 0;             // play_on: 0 this PC, 1 online
 // TEAM clubs (dream_team_install, below)
 static int  g_dream = 0;                 // online_mode=dream: the DREAM TEAM chip (with play_on=online)
 static int  g_dream_run = 0;             // this run is DREAM TEAM (play.py WCCF_DREAM_TEAM=1)
+// HOST (2026-11-29, the owner: a player's "LAN game" ended in Satellite ID error - the main PC played THIS PC, which
+// has no seat desk; "build it in the panel"): play_on=host - this PC runs the server for the PCs on its network AND
+// plays on it as DREAM TEAM (play.py host).  While it hosts, data\hosting.txt holds the address the others type.
+static int  g_host = 0;                  // play_on=host: the HOST chip (g_on_online is then 0)
 static char g_server[64];                // server= as the file holds it (checked before use)
 static char g_addr[16];                  // the address box while typing
 static int  g_typing = 0;                // the address box has the keyboard
@@ -3272,6 +3277,7 @@ static const char *const ENG_VAL[3]  = { "off", "on", "it" };            // engl
 static const char *const ENG_NAME[3] = { "Japanese", "English", "Italian" };
 static char g_card_req[64] = "";         // card=: the CLUB CARD panel's choice for the next start ("" none, "new")
 static int  g_fix_req = 0;               // card_fix=bad_endings: CLEAR BAD ENDINGS, done by play.py at the next start
+static char g_restore_req[64] = "";     // card_restore=FILE: USE on a backup (CLUB CARD), done by play.py at the next start
 // ACCOUNT (SETTINGS, 2026-10-14 - the owner: "why dont i see the website login, in the settings"): the wccf.online name
 // this PC is signed in as (play.py WCCF_ACCOUNT_NAME - the name only, never the token), and SIGN OUT: two clicks write
 // account=signout, done by play.py at the next start (the website refuses the token from then on); a third undoes it
@@ -3375,7 +3381,7 @@ static int valid_ipv4(const char *s)     // = play.py valid_ipv4: four numbers 0
 static void set_load_locked(void)
 {
     FILE *f = fopen(g_panel_path, "rb"); char line[256];
-    g_on_online = 0; g_server[0] = 0; g_eng_req = -1; g_card_req[0] = 0; g_fix_req = 0; g_compact = 0; g_auto_off = 0;
+    g_on_online = 0; g_host = 0; g_server[0] = 0; g_eng_req = -1; g_card_req[0] = 0; g_fix_req = 0; g_restore_req[0] = 0; g_compact = 0; g_auto_off = 0;
     g_signout_req = 0; g_dream = 0; g_proj_off = 0; g_aniso = 0; g_fps_on = 0; g_pad_bg = 0;
     g_msaa_req = 0; g_shadow_req = 0; g_blur_req = 0;
     if (!f) return;
@@ -3385,13 +3391,14 @@ static void set_load_locked(void)
         eq = strchr(line, '=');
         if (!eq) continue;
         *eq = 0; name = trim(line); val = trim(eq + 1);
-        if (!_stricmp(name, "play_on")) g_on_online = !_stricmp(val, "online");
+        if (!_stricmp(name, "play_on")) { g_on_online = !_stricmp(val, "online"); g_host = !_stricmp(val, "host"); }
         else if (!_stricmp(name, "online_mode")) g_dream = !_stricmp(val, "dream");
         else if (!_stricmp(name, "server")) lstrcpynA(g_server, val, sizeof g_server);
         else if (!_stricmp(name, "english"))
             g_eng_req = !_stricmp(val, "on") ? 1 : !_stricmp(val, "it") ? 2 : !_stricmp(val, "off") ? 0 : -1;
         else if (!_stricmp(name, "card")) lstrcpynA(g_card_req, val, sizeof g_card_req);
         else if (!_stricmp(name, "card_fix")) g_fix_req = !_stricmp(val, "bad_endings");
+        else if (!_stricmp(name, "card_restore")) lstrcpynA(g_restore_req, val, sizeof g_restore_req);
         else if (!_stricmp(name, "account")) g_signout_req = !_stricmp(val, "signout");
         else if (!_stricmp(name, "layout")) g_compact = !_stricmp(val, "compact");
         else if (!_stricmp(name, "auto_logs")) g_auto_off = !strcmp(val, "0");
@@ -3415,12 +3422,13 @@ static int set_save_locked(void)
     char text[800]; int n, k; FILE *f;
     n = _snprintf(text, sizeof text, "# WCCF 2010-11 kit - written by the SETTINGS panel in seat 1's window, read by "
                   "PLAY.exe at its next\n# plain start (play.py). english= is a change asked for that start; PLAY "
-                  "takes the line out once it is done.\nplay_on=%s\n", g_on_online ? "online" : "this_pc");
+                  "takes the line out once it is done.\nplay_on=%s\n", g_host ? "host" : g_on_online ? "online" : "this_pc");
     if (g_on_online && g_dream) n += _snprintf(text + n, sizeof text - n, "online_mode=dream\n");
     if (g_server[0]) n += _snprintf(text + n, sizeof text - n, "server=%s\n", g_server);
     if (g_eng_req >= 0) n += _snprintf(text + n, sizeof text - n, "english=%s\n", ENG_VAL[g_eng_req]);
     if (g_card_req[0]) n += _snprintf(text + n, sizeof text - n, "card=%s\n", g_card_req);
     if (g_fix_req) n += _snprintf(text + n, sizeof text - n, "card_fix=bad_endings\n");
+    if (g_restore_req[0]) n += _snprintf(text + n, sizeof text - n, "card_restore=%s\n", g_restore_req);
     if (g_signout_req) n += _snprintf(text + n, sizeof text - n, "account=signout\n");
     if (g_compact) n += _snprintf(text + n, sizeof text - n, "layout=compact\n");     // the VIEW: kept, not a request
     if (g_auto_off) n += _snprintf(text + n, sizeof text - n, "auto_logs=0\n");       // the player's choice: kept
@@ -3440,7 +3448,7 @@ static int set_save_locked(void)
     for (k = 0; k < 40; k++) {
         if (MoveFileExA(g_panel_tmp, g_panel_path, MOVEFILE_REPLACE_EXISTING)) {
             logline("settings: saved play_on=%s server=%s english=%s%s%s%s layout=%s graphics: textures=%ld fps=%s "
-                    "msaa=%d shadows=%s motion_blur=%s", g_on_online ? "online" : "this_pc",
+                    "msaa=%d shadows=%s motion_blur=%s", g_host ? "host" : g_on_online ? "online" : "this_pc",
                     g_server[0] ? g_server : "-", g_eng_req < 0 ? "-" : ENG_VAL[g_eng_req],
                     g_card_req[0] ? " card=" : "", g_card_req, g_fix_req ? " card_fix=bad_endings" : "",
                     g_compact ? "compact" : "cabinet", (long)g_aniso, g_fps_on ? "on" : "off", g_msaa_req,
@@ -3491,6 +3499,17 @@ static void set_selftest(void)
     buf[got] = 0;
     logline("settings test: %s  THIS PC drops DREAM TEAM", ok && strstr(buf, "\nplay_on=this_pc\n") &&
             !strstr(buf, "online_mode") ? "PASS" : "FAIL");
+    // HOST (2026-11-29): kept as host (never read as online), the server address kept for a later ONLINE
+    if ((f = fopen(g_panel_path, "wb")) != NULL) { fputs("play_on=host\nonline_mode=dream\nserver=1.2.3.4\n", f); fclose(f); }
+    EnterCriticalSection(&g_board_cs);
+    set_load_locked();
+    ok = g_host && !g_on_online && set_save_locked();
+    LeaveCriticalSection(&g_board_cs);
+    got = 0;
+    if ((f = fopen(g_panel_path, "rb")) != NULL) { got = fread(buf, 1, sizeof buf - 1, f); fclose(f); }
+    buf[got] = 0;
+    logline("settings test: %s  a save keeps HOST and the server address", ok && strstr(buf, "\nplay_on=host\n") &&
+            strstr(buf, "\nserver=1.2.3.4\n") && !strstr(buf, "online_mode") ? "PASS" : "FAIL");
     // a failed close (a full disk) leaves panel.txt as it was (2026-10-18, review)
     if ((f = fopen(g_panel_path, "wb")) != NULL) { fputs("play_on=online\nserver=1.2.3.4\n", f); fclose(f); }
     EnterCriticalSection(&g_board_cs);
@@ -3973,6 +3992,13 @@ static void set_refresh(void)
     ULONGLONG since = 0; static char last[200]; char now[200];
     ZeroMemory(&st, sizeof st);
     st.link = server_link(st.peer);
+    {                                                   // HOST: play.py's data\hosting.txt, while this PC hosts
+        FILE *hf; char h[32] = "";
+        _snprintf(p, MAX_PATH, "%s\\hosting.txt", g_data_dir); p[MAX_PATH - 1] = 0;
+        if ((hf = fopen(p, "rb")) != NULL) { if (!fgets(h, sizeof h, hf)) h[0] = 0; fclose(hf); }
+        lstrcpynA(st.host, trim(h), sizeof st.host);
+        if (!valid_ipv4(st.host)) st.host[0] = 0;
+    }
     _snprintf(p, MAX_PATH, "%s\\running.json", g_data_dir); p[MAX_PATH - 1] = 0;      // this run's start (play.py)
     if (GetFileAttributesExA(p, GetFileExInfoStandard, &fa)) since = ft_q(fa.ftLastWriteTime);
     {
@@ -4170,12 +4196,13 @@ static void fmt_when(char *out, size_t cap, ULONGLONG t)   // a file time as the
 // SHOW PROJECTOR beside LAYOUT (next online start), GRAPHICS beside the VIEW heading, CONTROLLER IN THE BACKGROUND
 // right of SEND LOGS and SAVE LOGS on the LOGS row (at once, the key driver's)
 #define SET_ROWS 7
-struct SGeo { float x0, x1, lx, vx, rowh, ynow, ynext, yview; RECT close, pc, online, dream, addr, eng, ita, jap, restart, projrs, cab, cmp, proj, padbg[2], gfx, logs, savelg, signout; };
+struct SGeo { float x0, x1, lx, vx, rowh, ynow, ynext, yview; RECT close, pc, host, online, dream, addr, eng, ita, jap, restart, projrs, cab, cmp, proj, padbg[2], gfx, logs, savelg, signout,
+                   autolog[2]; };
 
 static void set_geo(struct SGeo *g)
 {
     float s = g_s, y;
-    g->x0 = g_mx0; g->x1 = g_mx1; g->rowh = 38.0f * s;
+    g->x0 = g_mx0; g->x1 = g_mx1; g->rowh = 34.0f * s;     // 38 until 2026-11-29: AUTO LOGS needed the room
     g->lx = g->x0 + 24.0f * s; g->vx = g->x0 + 230.0f * s;
     g->close = RC(g->x1 - 58.0f * s, 12.0f * s, g->x1 - 18.0f * s, 50.0f * s);
     g->ynow = 104.0f * s;
@@ -4183,10 +4210,11 @@ static void set_geo(struct SGeo *g)
     g->signout = RC(g->x1 - 266.0f * s, y + 3.0f * s, g->x1 - 36.0f * s, y + g->rowh - 9.0f * s);
     g->ynext = g->ynow + 32.0f * s + (float)SET_ROWS * g->rowh + 22.0f * s;
     y = g->ynext + 36.0f * s;
-    g->pc = RC(g->vx, y, g->vx + 130.0f * s, y + 36.0f * s);
-    g->online = RC(g->vx + 140.0f * s, y, g->vx + 270.0f * s, y + 36.0f * s);
-    g->dream = RC(g->vx + 280.0f * s, y, g->vx + 390.0f * s, y + 36.0f * s);  // DREAM TEAM (2026-10-15): the row has 616 px
-    g->addr = RC(g->vx + 404.0f * s, y, g->vx + 614.0f * s, y + 36.0f * s);
+    g->pc = RC(g->vx, y, g->vx + 104.0f * s, y + 36.0f * s);           // HOST (2026-11-29) made room: the row has 616 px
+    g->host = RC(g->vx + 112.0f * s, y, g->vx + 196.0f * s, y + 36.0f * s);
+    g->online = RC(g->vx + 204.0f * s, y, g->vx + 304.0f * s, y + 36.0f * s);
+    g->dream = RC(g->vx + 312.0f * s, y, g->vx + 432.0f * s, y + 36.0f * s);  // DREAM TEAM (2026-10-15)
+    g->addr = RC(g->vx + 444.0f * s, y, g->vx + 614.0f * s, y + 36.0f * s);
     y += 52.0f * s;
     g->eng = RC(g->vx, y, g->vx + 130.0f * s, y + 36.0f * s);
     g->ita = RC(g->vx + 140.0f * s, y, g->vx + 270.0f * s, y + 36.0f * s);   // ITALIANO (2026-10-16), as PLAY ON's three
@@ -4208,6 +4236,11 @@ static void set_geo(struct SGeo *g)
     // bottom 70..22) painted over a row of its own and a click still tested the rect it hid
     g->padbg[1] = RC(g->x1 - 88.0f * s, y, g->x1 - 18.0f * s, y + 36.0f * s);
     g->padbg[0] = RC(g->padbg[1].left - 80.0f * s, y, g->padbg[1].left - 10.0f * s, y + 36.0f * s);
+    // AUTO LOGS (2026-11-29, the owner: "we hid things in the readme" - auto_logs=0 had no switch): under the LOGS
+    // row's two notes, OFF / ON
+    y += 38.0f * s + 50.0f * s;
+    g->autolog[0] = RC(g->vx, y, g->vx + 70.0f * s, y + 30.0f * s);
+    g->autolog[1] = RC(g->vx + 80.0f * s, y, g->vx + 150.0f * s, y + 30.0f * s);
 }
 
 static void logs_row_selftest(void)      // the LOGS row at the design size, CABINET (the narrow one):
@@ -4219,7 +4252,7 @@ static void logs_row_selftest(void)      // the LOGS row at the design size, CAB
     g_s = s0; g_mx0 = l0; g_mx1 = r0;
     logline("settings test: %s  SEND LOGS, SAVE LOGS, CONTROLLER IN THE BACKGROUND and its OFF / ON never overlap",
             g.logs.right < g.savelg.left && g.savelg.top == g.logs.top &&
-            (float)g.savelg.right + 18.0f + 28.0f * adv * 0.44f < (float)g.padbg[0].left ? "PASS" : "FAIL");
+            (float)g.savelg.right + 18.0f + 28.0f * adv * 0.40f + 8.0f < (float)g.padbg[0].left ? "PASS" : "FAIL");
 }
 
 static void set_chip(IDirect3DDevice9 *dev, RECT r, const char *label, int on, float s)
@@ -4434,7 +4467,8 @@ static void set_draw(IDirect3DDevice9 *dev)
         outline(dev, ax, ay, aw, ah, g_typing ? 2.0f * s : 1.0f, g_typing ? orange : bad ? red : D3DCOLOR_ARGB(255, 70, 75, 90));
     }
     LeaveCriticalSection(&g_board_cs);
-    set_chip(dev, g.pc, "THIS PC", !g_on_online, s);
+    set_chip(dev, g.pc, "THIS PC", !g_on_online && !g_host, s);
+    set_chip(dev, g.host, "HOST", g_host, s);
     set_chip(dev, g.online, "ONLINE", g_on_online && !g_dream, s);
     set_chip(dev, g.dream, "DREAM TEAM", g_on_online && g_dream, s);
     {
@@ -4458,6 +4492,8 @@ static void set_draw(IDirect3DDevice9 *dev)
     set_chip(dev, g.proj, "SHOW PROJECTOR", !g_proj_off, s);
     set_chip(dev, g.padbg[0], "OFF", !g_pad_bg, s);
     set_chip(dev, g.padbg[1], "ON", g_pad_bg, s);
+    set_chip(dev, g.autolog[0], "OFF", g_auto_off, s);
+    set_chip(dev, g.autolog[1], "ON", !g_auto_off, s);
     set_chip(dev, g.gfx, "GRAPHICS >", 0, s);
     {
         int armed = g_lg_armed && (LONG)(g_lg_armed - now) > 0, busy = g_lg_sent || !strcmp(g_lg_res, "sending") ||
@@ -4489,7 +4525,9 @@ static void set_draw(IDirect3DDevice9 *dev)
         col = white; v[0] = 0;
         switch (i) {
         case 0:
-            if (st.link == 1 && !strcmp(st.peer, "127.0.0.1")) { _snprintf(v, sizeof v, "THIS PC - connected"); col = green; }
+            if (st.link == 1 && st.host[0]) {         // HOST: the address the other PCs type, where the player looks
+                _snprintf(v, sizeof v, "HOSTING - the other PC: DREAM TEAM, address %s", st.host); col = green; }
+            else if (st.link == 1 && !strcmp(st.peer, "127.0.0.1")) { _snprintf(v, sizeof v, "THIS PC - connected"); col = green; }
             else if (st.link == 1) { _snprintf(v, sizeof v, "%s %s - connected", g_dream_run ? "DREAM TEAM" : "ONLINE", st.peer); col = green; }
             else if (st.link == 0) { _snprintf(v, sizeof v, "NOT CONNECTED to the server"); col = red; }
             else { _snprintf(v, sizeof v, "cannot tell"); col = grey; }
@@ -4543,11 +4581,14 @@ static void set_draw(IDirect3DDevice9 *dev)
     if (g_typing) _snprintf(v, sizeof v, "%s%s", g_addr, (now / 450) & 1 ? "_" : "");
     else _snprintf(v, sizeof v, "%s", g_server[0] ? g_server : "server address");
     v[sizeof v - 1] = 0;
-    put_in_rect(dev, g.addr, 0.52f * s, g_typing || g_server[0] ? white : grey, v);
+    put_in_rect(dev, g.addr, 0.52f * s, g_typing || (g_server[0] && !g_host) ? white : grey, v);   // HOST: not used
     y = (float)g.addr.bottom + 8.0f * s;
     if (g_typing) put_str(dev, (float)g.addr.left, y, 0.40f * s, grey, "digits and dots, Enter keeps it, Esc cancels");
     else if (g_on_online && !valid_ipv4(g_server)) put_str(dev, (float)g.addr.left, y, 0.40f * s, red, "not an address - click to type it");
-    if (g_on_online && g_dream)                      // what DREAM TEAM means, on NEXT START's own line (under the chips
+    if (g_host)                                      // what HOST means, on the same line as DREAM TEAM's (below)
+        put_fit(dev, g.vx, g.ynext + 4.0f * s, 0.40f * s, grey, "HOST: the server for the PCs on your network, you play "
+                "on it (DREAM TEAM); closing your game ends it", g.x1 - g.vx - 24.0f * s);
+    else if (g_on_online && g_dream)                 // what DREAM TEAM means, on NEXT START's own line (under the chips
         put_str(dev, g.vx, g.ynext + 4.0f * s, 0.40f * s, grey,   // it ran into the GAME TEXT buttons)
                 "DREAM TEAM: any card, no cards earned - in friendlies you meet only DREAM TEAM players");
     {                                    // under the chips: beside them it ran into the right strip in a small window
@@ -4574,7 +4615,8 @@ static void set_draw(IDirect3DDevice9 *dev)
             : "CABINET: the cabinet's buttons around the game.  COMPACT: the game larger, without them");
     y = (float)g.logs.top + ((float)(g.logs.bottom - g.logs.top) - (float)g_cellh * 0.44f * s) * 0.5f;
     put_str(dev, g.lx + 12.0f * s, y, 0.44f * s, grey, "LOGS");
-    put_str(dev, (float)g.savelg.right + 18.0f * s, y, 0.44f * s, grey, "CONTROLLER IN THE BACKGROUND");
+    put_str(dev, (float)g.savelg.right + 18.0f * s, y, 0.40f * s, grey, "CONTROLLER IN THE BACKGROUND");   // 0.44 ran
+                                                                     // into OFF beside SAVE LOGS (seen 2026-11-29)
     if (!strncmp(g_lg_res, "ok ", 3)) {                                      // the code, green: the player tells us it
         _snprintf(v, sizeof v, "CODE %s sent - post it in Discord with what went wrong", g_lg_res + 3);
         col = green;
@@ -4587,6 +4629,8 @@ static void set_draw(IDirect3DDevice9 *dev)
         _snprintf(v, sizeof v, "%s", g_lg_save ? "packing - a few seconds" : "packing and sending - a few seconds");
         col = yellow;
     }
+    else if (st.host[0]) { _snprintf(v, sizeof v, "never your club card - SAVE: in Downloads, SEND: to your own server "
+                                                 "(data\\player_logs)"); col = grey; }   // HOSTING (2026-11-29)
     else if (!valid_ipv4(g_server)) { _snprintf(v, sizeof v, "SAVE: in your Downloads folder.  SEND: to the server under PLAY ON"); col = grey; }
     else { _snprintf(v, sizeof v, "never your club card - SAVE: in Downloads, SEND: to the server at %s", g_server); col = grey; }
     v[sizeof v - 1] = 0;
@@ -4595,6 +4639,12 @@ static void set_draw(IDirect3DDevice9 *dev)
             ? "CONTROLLER: counts when another window is in front; the keys need the game window"
             : "CONTROLLER: counts only while a game window is in front, as the keys",
             g.x1 - (float)g.logs.left - 24.0f * s);
+    y = (float)g.autolog[0].top + ((float)(g.autolog[0].bottom - g.autolog[0].top) - (float)g_cellh * 0.44f * s) * 0.5f;
+    put_str(dev, g.lx + 12.0f * s, y, 0.44f * s, grey, "AUTO LOGS");
+    put_fit(dev, (float)g.autolog[1].right + 18.0f * s, y, 0.40f * s, grey, g_auto_off
+            ? "OFF: nothing by itself after a crash - SEND LOGS and SAVE LOGS still work"
+            : "ON: after a crash or a lost link, the logs are handed over by themselves",
+            g.x1 - (float)g.autolog[1].right - 42.0f * s);
     if (g_bmsg[0] && (LONG)(g_bmsg_until - now) > 0) {                                          // the last change
         RECT nr = RC(g.x0 + (g.x1 - g.x0) * 0.2f, g_ch - 70.0f * s, g.x1 - (g.x1 - g.x0) * 0.2f, g_ch - 22.0f * s);
         set_flat(dev);
@@ -4636,7 +4686,7 @@ static void set_commit_locked(void)      // the typed address: kept if it is one
         return;
     }
     lstrcpynA(g_server, g_addr, sizeof g_server);
-    g_on_online = 1;
+    g_on_online = 1; g_host = 0;
     if (set_save_locked()) note_locked(green, g_dream ? "next start: DREAM TEAM, on the server at %s"
                                                       : "next start: online, on the server at %s", g_server);
     else note_locked(red, "could not save data\\panel.txt - try again");
@@ -4673,14 +4723,18 @@ static void set_click(HWND h, int x, int y)                     // a press insid
         logline("settings: typing an address");
     } else {
         if (g_typing) set_commit_locked();                      // a click elsewhere keeps a good address
-        if (in_rect(&g.pc, x, y)) {
-            g_on_online = 0; g_dream = 0;
+        if (in_rect(&g.host, x, y)) {                         // HOST: no address to type - it is this PC's
+            g_host = 1; g_on_online = 0; g_dream = 0;
+            if (set_save_locked()) note_locked(green, "next start: HOST - the server for your network, and you play on it");
+            else note_locked(red, "could not save data\\panel.txt - try again");
+        } else if (in_rect(&g.pc, x, y)) {
+            g_on_online = 0; g_dream = 0; g_host = 0;
             if (set_save_locked()) note_locked(green, "next start: this PC");
             else note_locked(red, "could not save data\\panel.txt - try again");
         } else if (in_rect(&g.online, x, y) || in_rect(&g.dream, x, y)) {
             g_dream = in_rect(&g.dream, x, y);                  // DREAM TEAM: online, any card, no account (kept for the address)
             if (valid_ipv4(g_server)) {
-                g_on_online = 1;
+                g_on_online = 1; g_host = 0;
                 if (!set_save_locked()) note_locked(red, "could not save data\\panel.txt - try again");
                 else if (g_dream) note_locked(green, "next start: DREAM TEAM at %s - any card, no cards earned", g_server);
                 else note_locked(green, "next start: online, on the server at %s", g_server);
@@ -4715,6 +4769,16 @@ static void set_click(HWND h, int x, int y)                     // a press insid
             else note_locked(green, g_proj_off ? "next online start: no projector on this PC"
                                                : "next online start: the projector too, when the server has a relay");
             logline("settings: show projector %s", g_proj_off ? "off" : "on");
+        } else if (in_rect(&g.autolog[0], x, y) || in_rect(&g.autolog[1], x, y)) {   // AUTO LOGS: kept, at once
+            int off = in_rect(&g.autolog[0], x, y);
+            if (off == g_auto_off) note_locked(D3DCOLOR_ARGB(255, 255, 214, 40), "AUTO LOGS is %s already", off ? "OFF" : "ON");
+            else {
+                g_auto_off = off;
+                if (!set_save_locked()) { g_auto_off = !off; note_locked(red, "could not save data\\panel.txt - try again"); }
+                else note_locked(green, off ? "AUTO LOGS OFF: nothing is sent or saved by itself"
+                                            : "AUTO LOGS ON: a game that ends badly hands over its logs by itself");
+                logline("settings: auto logs %s", off ? "off" : "on");
+            }
         } else if (in_rect(&g.gfx, x, y)) {                   // GRAPHICS: its own page in this one's place
             g_gfx = 1; g_bmsg[0] = 0;
             logline("settings: the GRAPHICS page");
@@ -4756,20 +4820,21 @@ static void set_click(HWND h, int x, int y)                     // a press insid
             } else note_locked(red, "could not ask for it - try again");
         } else if (in_rect(&g.logs, x, y)) {                  // SEND LOGS: click twice
             DWORD now = GetTickCount(), yellow = D3DCOLOR_ARGB(255, 255, 214, 40);
+            const char *to = g_st.host[0] ? g_st.host : g_server;  // HOSTING: this PC's own server (2026-11-29)
             if (g_lg_sent || !strcmp(g_lg_res, "sending") || !strcmp(g_lg_res, "saving")) {
                 note_locked(yellow, "already packing - a few seconds");
-            } else if (!valid_ipv4(g_server)) {
+            } else if (!valid_ipv4(to)) {
                 note_locked(red, "type the server's address under PLAY ON first - the logs go there");
             } else if (!g_lg_armed || (LONG)(g_lg_armed - now) <= 0) {
                 g_lg_armed = now + 8000;
-                note_locked(yellow, "click SEND LOGS again to send this game's logs to %s", g_server);
+                note_locked(yellow, "click SEND LOGS again to send this game's logs to %s", to);
                 logline("settings: send logs armed");
             } else {
                 g_lg_armed = 0;
-                if (sendlogs_request(g_server)) {
+                if (sendlogs_request(to)) {
                     g_lg_save = 0; g_lg_sent = now; g_lg_res[0] = 0;
-                    note_locked(green, "sending this game's logs to %s", g_server);
-                    logline("settings: send logs asked (to %s)", g_server);
+                    note_locked(green, "sending this game's logs to %s", to);
+                    logline("settings: send logs asked (to %s)", to);
                 } else note_locked(red, "could not ask for it - try again");
             }
         } else if (in_rect(&g.projrs, x, y) && g_st.proj) {   // OPEN / CLOSE PROJECTOR: click twice; the cabinet plays on
@@ -4811,7 +4876,9 @@ struct CLine { char kind; char a[32]; char b[128]; char col; };
 struct CSq { char f[8][28]; };
 static struct CLine g_cl[48];
 static struct CSq g_csq[16];
-static char g_cbak[8][24], g_cstate[16], g_creason[128];
+struct CBak { char when[24], file[64], club[28]; };   // view.py "backup|WHEN|FILE|CLUB" (FILE, CLUB: 2026-11-29)
+static struct CBak g_cbak[8];
+static char g_cstate[16], g_creason[128];
 static int  g_ncl = 0, g_ncsq = 0, g_ncbak = 0, g_club = 0;
 // YOUR CARDS (the player, 2026-10-06: "multiple cards ... create a new club card"; switched "with a restart"): the view's
 // "wallet|FILE|CLUB|SUMMARY" lines; a choice writes card=FILE (or card=new) into data\panel.txt and asks for
@@ -4820,6 +4887,9 @@ struct CWal { char file[64], club[40], summary[48]; int dead; };   // dead: tran
 #define MAXWAL  16                        // other clubs read from the view (2026-10-08: was 8)
 #define WAL_NEW 99                        // g_wal_armed / a pick: NEW CLUB CARD (was 8 - a 9th card would have been it)
 #define WAL_FIX 98                        // g_wal_armed / a pick: CLEAR BAD ENDINGS
+#define WAL_BAK 90                        // g_wal_armed / a pick: USE on backup 0..CLUB_BAKS-1 (90..92)
+#define CLUB_BAKS 3                       // the newest backups shown with USE
+static RECT g_cuse[CLUB_BAKS];           // their USE buttons where club_draw last put them (empty: not shown)
 static struct CWal g_wal[MAXWAL];         // (g_cw is the canvas width: these are g_wal)
 static int  g_nwal = 0;
 static int  g_wal_top = 0;                // the first card shown when they do not all fit (the page buttons move it)
@@ -4841,7 +4911,7 @@ static volatile LONG g_club_dirty = 1;
 static void club_read(void)
 {
     char p[MAX_PATH], *buf, *line, *next; HANDLE h; DWORD got = 0, size; BY_HANDLE_FILE_INFORMATION fi;
-    struct CLine cl[48]; struct CSq sq[16]; struct CWal cw[MAXWAL]; char bak[8][24], state[16], reason[128], sess[16] = "";
+    struct CLine cl[48]; struct CSq sq[16]; struct CWal cw[MAXWAL]; struct CBak bak[8]; char state[16], reason[128], sess[16] = "";
     struct CLink lk[120];
     int ncl = 0, nsq = 0, nbak = 0, ncw = 0, bad = 0, nlk = 0;
     _snprintf(p, MAX_PATH, "%s\\club_view.txt", g_data_dir); p[MAX_PATH - 1] = 0;
@@ -4887,7 +4957,10 @@ static void club_read(void)
             for (k = 0; k < 8; k++) lstrcpynA(sq[nsq].f[k], f[k + 1], sizeof sq[0].f[0]);
             nsq++;
         } else if (!strcmp(f[0], "backup") && nf >= 2 && nbak < 8) {
-            lstrcpynA(bak[nbak++], f[1], sizeof bak[0]);
+            lstrcpynA(bak[nbak].when, f[1], sizeof bak[0].when);
+            lstrcpynA(bak[nbak].file, nf >= 3 ? f[2] : "", sizeof bak[0].file);   // an older view: shown, no USE
+            lstrcpynA(bak[nbak].club, nf >= 4 ? f[3] : "", sizeof bak[0].club);
+            nbak++;
         } else if (!strcmp(f[0], "session") && nf >= 2) {
             lstrcpynA(sess, f[1], sizeof sess);
         } else if (!strcmp(f[0], "wallet") && nf >= 4 && ncw < MAXWAL) {
@@ -4905,7 +4978,8 @@ static void club_read(void)
     memcpy(g_cbak, bak, sizeof bak[0] * (size_t)nbak); g_ncbak = nbak;
     memcpy(g_wal, cw, sizeof cw[0] * (size_t)ncw); g_nwal = ncw;
     memcpy(g_clink, lk, sizeof lk[0] * (size_t)nlk); g_nclink = nlk;
-    if (g_wal_armed >= ncw && g_wal_armed != WAL_NEW && g_wal_armed != WAL_FIX) g_wal_armed = -1;   // the list changed
+    if (g_wal_armed >= ncw && g_wal_armed != WAL_NEW && g_wal_armed != WAL_FIX &&
+        !(g_wal_armed >= WAL_BAK && g_wal_armed < WAL_BAK + nbak)) g_wal_armed = -1;   // the list changed
     g_cbad = bad;
     if (g_wal_top >= ncw) g_wal_top = 0;                                       // fewer cards now: back to the first
     lstrcpynA(g_csession, sess, sizeof g_csession);
@@ -5039,6 +5113,42 @@ static RECT club_close(void)
     return RC(g_mx1 - 58.0f * g_s, 12.0f * g_s, g_mx1 - 18.0f * g_s, 50.0f * g_s);
 }
 
+// BACKUPS with USE (2026-11-29, the owner: "we hid things in the readme" - restoring a backup was "close the game,
+// then copy it over data\save\seat1_club.bin", and this panel said "restoring one comes later"): the slot card's
+// newest backups, each with the club it holds (a backup can be of a club switched away from), and USE - two clicks
+// write card_restore=FILE and ask for RESTART NOW; play.py puts it back while nothing runs (wallet.restore), the card
+// in the slot becoming a backup itself.  Not during a card session; not for the online club.  g_board_cs held.
+static void club_backups(IDirect3DDevice9 *dev, float lx, float lw, float y)
+{
+    float s = g_s; int i, n = 0; char t[96]; DWORD now = GetTickCount();
+    DWORD white = D3DCOLOR_ARGB(255, 240, 240, 245), grey = D3DCOLOR_ARGB(255, 150, 156, 170);
+    DWORD orange = D3DCOLOR_ARGB(255, 255, 138, 42);
+    for (i = 0; i < CLUB_BAKS; i++) g_cuse[i] = RC(0.0f, 0.0f, 0.0f, 0.0f);
+    if (g_online_club || !g_ncbak || !g_font_tex) return;
+    set_flat(dev);
+    fill_rect(dev, lx, y + 22.0f * s, lw, 2.0f * s, D3DCOLOR_ARGB(255, 60, 52, 44));
+    set_picture(dev, g_font_tex, 1);
+    put_str(dev, lx, y, 0.46f * s, orange, "BACKUPS");
+    y += 32.0f * s;
+    for (i = 0; i < g_ncbak && i < CLUB_BAKS && y + 30.0f * s < g_ch - 30.0f * s; i++, n++) {
+        int armed = g_wal_armed == WAL_BAK + i && (LONG)(g_wal_until - now) > 0;
+        set_flat(dev);
+        fill_rect(dev, lx, y, lw, 28.0f * s, D3DCOLOR_ARGB(255, 24, 26, 34));
+        if (g_cbak[i].file[0]) {
+            g_cuse[i] = RC(lx + lw - (armed ? 200.0f : 90.0f) * s, y + 1.0f * s, lx + lw - 2.0f * s, y + 27.0f * s);
+            set_chip(dev, g_cuse[i], armed ? "CLICK AGAIN" : "USE", armed, s);
+        }
+        set_picture(dev, g_font_tex, 1);
+        put_str(dev, lx + 10.0f * s, y + 6.0f * s, 0.44f * s, white, g_cbak[i].when);
+        _snprintf(t, sizeof t, "%s", g_cbak[i].club[0] && strcmp(g_cbak[i].club, "-") ? g_cbak[i].club : ""); t[sizeof t - 1] = 0;
+        put_fit(dev, lx + 180.0f * s, y + 6.0f * s, 0.44f * s, grey, t, lw - 290.0f * s);
+        y += 32.0f * s;
+    }
+    if (n && y + 16.0f * s < g_ch)
+        put_fit(dev, lx, y + 2.0f * s, 0.36f * s, grey, "USE puts it back at a restart - the card in the slot now becomes "
+                "a backup too", lw);
+}
+
 static void club_draw(IDirect3DDevice9 *dev)
 {
     static const char *HEAD[7] = { "NO", "NAME", "POS", "APPS", "GOALS", "AST", "COND" };
@@ -5102,6 +5212,7 @@ static void club_draw(IDirect3DDevice9 *dev)
                         "back to 0 at a restart - trade rights the game already took stay lost", lw);
             }
         } else g_cfix = RC(0.0f, 0.0f, 0.0f, 0.0f);
+        club_backups(dev, lx, lw, g_cfix.bottom ? (float)g_cfix.bottom + 34.0f * s : y + 8.0f * s);
         y = 110.0f * s;                                                                       // the right column
         set_flat(dev);
         fill_rect(dev, rx, y + 22.0f * s, x1 - rx - 24.0f * s, 2.0f * s, rule);
@@ -5126,16 +5237,7 @@ static void club_draw(IDirect3DDevice9 *dev)
             y += 18.0f * s;
         }
     }
-    if (strcmp(g_cstate, "ok") && g_ncbak && g_font_tex) {             // no club in the slot: the backups, left
-        y = 180.0f * s;
-        set_flat(dev);
-        fill_rect(dev, lx, y + 22.0f * s, lw, 2.0f * s, rule);
-        set_picture(dev, g_font_tex, 1);
-        put_str(dev, lx, y, 0.46f * s, orange, "BACKUPS");
-        y += 32.0f * s;
-        for (i = 0; i < g_ncbak; i++) { put_str(dev, lx, y, 0.42f * s, white, g_cbak[i]); y += 22.0f * s; }
-        put_str(dev, lx, y + 6.0f * s, 0.38f * s, grey, "in data\\save\\backup - restoring one comes later");
-    }
+    if (strcmp(g_cstate, "ok")) club_backups(dev, lx, lw, 180.0f * s);   // no club in the slot: the backups, left
     if (!g_online_club) {                                               // YOUR CARDS (right, under the SQUAD)
         struct CGeo g; DWORD now = GetTickCount(); int armed;
         static int said_first = -1, said_n = -1, said_nwal = -1, said_top = -1;
@@ -5226,6 +5328,7 @@ static void club_click(HWND h, int x, int y)
     for (i = 0; i < g.n; i++) if (in_rect(&g.use[i], x, y) && !g_wal[g.first + i].dead) pick = g.first + i;
     if (in_rect(&g.newc, x, y)) pick = WAL_NEW;
     if (in_rect(&g_cfix, x, y)) pick = WAL_FIX;
+    for (i = 0; i < CLUB_BAKS; i++) if (in_rect(&g_cuse[i], x, y) && i < g_ncbak && g_cbak[i].file[0]) pick = WAL_BAK + i;
     if (pick < 0) { LeaveCriticalSection(&g_board_cs); return; }
     if (g_rs_sent) {
         note_locked(yellow, "already asked - the game closes and opens again");
@@ -5237,13 +5340,17 @@ static void club_click(HWND h, int x, int y)
     } else if (g_wal_armed != pick || (LONG)(g_wal_until - now) <= 0) {
         g_wal_armed = pick; g_wal_until = now + 8000;                  // 4 s ran out once for the player: 8
         if (pick == WAL_FIX) note_locked(yellow, "click again: the bad endings go back to 0 - the game restarts");
+        else if (pick >= WAL_BAK && pick < WAL_BAK + CLUB_BAKS)
+            note_locked(yellow, "click again: the backup of %s goes into the slot - the game restarts", g_cbak[pick - WAL_BAK].when);
         else if (pick == WAL_NEW) note_locked(yellow, "click again: this club goes to YOUR CARDS, a new card into the slot");
         else note_locked(yellow, "click again to play %s - the game restarts with it", g_wal[pick].club);
-        logline("club: %s armed", pick == WAL_FIX ? "clear bad endings" : pick == WAL_NEW ? "new card" : g_wal[pick].file);
+        logline("club: %s armed", pick == WAL_FIX ? "clear bad endings" : pick == WAL_NEW ? "new card" :
+                pick >= WAL_BAK && pick < WAL_BAK + CLUB_BAKS ? g_cbak[pick - WAL_BAK].file : g_wal[pick].file);
     } else {
         g_wal_armed = -1;
         set_load_locked();                                          // the settings file as it is now, plus this
         if (pick == WAL_FIX) g_fix_req = 1;
+        else if (pick >= WAL_BAK && pick < WAL_BAK + CLUB_BAKS) lstrcpynA(g_restore_req, g_cbak[pick - WAL_BAK].file, sizeof g_restore_req);
         else lstrcpynA(g_card_req, pick == WAL_NEW ? "new" : g_wal[pick].file, sizeof g_card_req);
         if (!set_save_locked()) note_locked(red, "could not save data\\panel.txt - try again");
         else if (!restart_request())
@@ -5251,8 +5358,11 @@ static void club_click(HWND h, int x, int y)
         else {
             g_rs_sent = now;
             note_locked(green, pick == WAL_FIX ? "clearing the bad endings - the game closes and opens again"
+                                               : pick >= WAL_BAK && pick < WAL_BAK + CLUB_BAKS
+                                               ? "putting the backup back - the game closes and opens again"
                                                : "switching - the game closes and opens again (about a minute)");
             if (pick == WAL_FIX) logline("club: clear bad endings requested");
+            else if (pick >= WAL_BAK && pick < WAL_BAK + CLUB_BAKS) logline("club: backup %s requested", g_restore_req);
             else logline("club: switch to %s requested", g_card_req);
         }
     }
@@ -5515,6 +5625,36 @@ static void proj_compose(IDirect3DDevice9 *dev, UINT W, UINT H)
     }
 }
 
+// The tests' picture of the panel (2026-11-29; WCCFPANEL_SHOT=1, off otherwise): the off-screen fake game cannot be
+// pictured by Windows, and the canvas lives on our own swap chain, so fakegame's shot:NAME writes the file
+// wccfpanel_shot.request (the BMP's path) in its folder and the next composed frame is written there, then the
+// request is removed.  The game never sets the variable: nothing here runs in a player's game.
+static void shot_maybe(IDirect3DDevice9 *dev, IDirect3DSurface9 *rt)
+{
+    static int on = -1; char path[MAX_PATH] = ""; FILE *f; IDirect3DSurface9 *mem = NULL; D3DSURFACE_DESC d;
+    D3DLOCKED_RECT lr; BITMAPFILEHEADER fh; BITMAPINFOHEADER ih; int y;
+    if (on < 0) { char v[4] = ""; GetEnvironmentVariableA("WCCFPANEL_SHOT", v, sizeof v); on = !strcmp(v, "1"); }
+    if (!on || (f = fopen("wccfpanel_shot.request", "rb")) == NULL) return;
+    if (!fgets(path, sizeof path, f)) path[0] = 0;
+    fclose(f); DeleteFileA("wccfpanel_shot.request"); trim(path);
+    IDirect3DSurface9_GetDesc(rt, &d);
+    if (path[0] && SUCCEEDED(IDirect3DDevice9_CreateOffscreenPlainSurface(dev, d.Width, d.Height, d.Format, D3DPOOL_SYSTEMMEM, &mem, NULL)) &&
+        SUCCEEDED(IDirect3DDevice9_GetRenderTargetData(dev, rt, mem)) &&
+        SUCCEEDED(IDirect3DSurface9_LockRect(mem, &lr, NULL, D3DLOCK_READONLY))) {
+        if ((f = fopen(path, "wb")) != NULL) {
+            ZeroMemory(&fh, sizeof fh); ZeroMemory(&ih, sizeof ih);
+            ih.biSize = sizeof ih; ih.biWidth = (LONG)d.Width; ih.biHeight = -(LONG)d.Height; ih.biPlanes = 1; ih.biBitCount = 32;
+            fh.bfType = 0x4D42; fh.bfOffBits = sizeof fh + sizeof ih; fh.bfSize = fh.bfOffBits + d.Width * d.Height * 4;
+            fwrite(&fh, sizeof fh, 1, f); fwrite(&ih, sizeof ih, 1, f);
+            for (y = 0; y < (int)d.Height; y++) fwrite((char *)lr.pBits + y * lr.Pitch, 4, d.Width, f);
+            fclose(f);
+            logline("shot: %s (%ux%u)", path, d.Width, d.Height);
+        }
+        IDirect3DSurface9_UnlockRect(mem);
+    } else logline("shot: %s not written", path);
+    if (mem) IDirect3DSurface9_Release(mem);
+}
+
 // The main path: compose at the window's own size on our swap chain and show it.  Returns 0 if any step is not
 // possible (nothing shown), and the caller falls back to the old path for this frame.
 static int present_composed(IDirect3DDevice9 *dev, HWND wnd, HRESULT *phr)
@@ -5552,6 +5692,7 @@ static int present_composed(IDirect3DDevice9 *dev, HWND wnd, HRESULT *phr)
             IDirect3DDevice9_SetDepthStencilSurface(dev, NULL);    // the game's depth buffer is smaller than ours
             if (g_projector) proj_compose(dev, (UINT)cr.right, (UINT)cr.bottom);
             else { layout((UINT)cr.right, (UINT)cr.bottom); compose(dev, 1); }
+            shot_maybe(dev, scbb);                                     // the tests only (WCCFPANEL_SHOT)
             IDirect3DDevice9_SetRenderTarget(dev, 0, oldrt);           // state blocks do not hold these two
             IDirect3DDevice9_SetDepthStencilSurface(dev, oldds);
             ok = 1;

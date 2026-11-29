@@ -311,8 +311,9 @@ PLAY
 SETTINGS (left side, under CARD)
   NOW: the link to the server, your card's session, its bad endings, its last save and backup, the game's text, and
   your wccf.online ACCOUNT with SIGN OUT (click twice; done at the next start).
-  NEXT START: THIS PC (everything on this PC), ONLINE with a server's address (the cabinets on this PC play on
-  that server), or DREAM TEAM (online with any card - ONLINE, below), and ENGLISH, ITALIANO or JAPANESE (does what
+  NEXT START: THIS PC (everything on this PC), HOST (a game for the PCs on your own network - PLAYING ON TWO PCS AT
+  HOME, below), ONLINE with a server's address (the cabinets on this PC play on that server), or DREAM TEAM (online
+  with any card - ONLINE, below), and ENGLISH, ITALIANO or JAPANESE (does what
   SETUP.exe's GAME LANGUAGE does, at the next start). They are kept in
   data\panel.txt. RESTART NOW (click it twice) starts the game again with them - not during a match. When the
   server and the language stay the same, only your cabinet restarts and the projector keeps running.
@@ -339,6 +340,9 @@ SETTINGS (left side, under CARD)
   the game's buttons while another window is in front (a match watched on another screen); the keys still need the
   game window, and neither counts while the panel or the card search box is taking typed keys. OFF, the controllers
   need the game window too, as before. Saved at once in data\panel.txt.
+  AUTO LOGS (under LOGS): ON, a game that ends badly - a crash, or online a lost link (Error 3000) - hands over its
+  logs by itself (ONLINE, below); OFF, nothing is sent or saved by itself, and SEND LOGS and SAVE LOGS still work.
+  Saved at once.
 
 CLUB CARD (left side, under SETTINGS)
   Your club card as the game reads it: club, manager, contract, league, prize money; the card's health (a session
@@ -352,6 +356,9 @@ CLUB CARD (left side, under SETTINGS)
   CLEAR BAD ENDINGS (under CARD HEALTH, while the card has a bad ending or its last session was cut): click twice,
   and the game restarts with the card's bad endings back to 0 (the old card goes to data\save\backup first). Not
   during a match. Trade rights or money the game already took for them stay as they are.
+  BACKUPS (under CARD HEALTH): the card's three newest backups, each with the club it holds, and USE: click twice,
+  and the game restarts with that backup in the slot - the card it replaces becomes a backup too, so another USE
+  takes it back. Not during a match. Shown also when the card in the slot cannot be read.
   Your online club (ONLINE, below) is kept on wccf.online: YOUR CARDS, NEW CLUB CARD and CLEAR BAD ENDINGS are off
   for it.
   Any other field of the card: python\python.exe code\cards\edit.py data\save\seat1_club.bin --help
@@ -372,6 +379,17 @@ QUIT
   (data\logs\run_seat1.txt or run_projector.txt).
   A game still running from the last start (hidden after a crash): PLAY.exe asks whether to end it and start again.
   A game that is stuck (no window to close, or it will not close): "PLAY.exe stop force".
+
+PLAYING ON TWO PCS AT HOME (HOST)
+  On the PC that hosts: SETTINGS > PLAY ON > HOST, then RESTART NOW (or "PLAY.exe host"). That PC runs the server
+  and plays on it as DREAM TEAM (your own club card, any card). The first time, Windows asks once whether it may let
+  the other PCs in (answer Yes): the kit allows the server and its own Python on the kit's ports, and takes out any
+  block Windows made for them when its "allow access?" question was answered Cancel. Nothing is needed on the router.
+  SETTINGS > NOW > SERVER then shows "HOSTING - the other PC: DREAM TEAM, address ...".
+  On each other PC: SETTINGS > PLAY ON > DREAM TEAM, type that address, RESTART NOW (or "PLAY.exe remote" with the
+  address and "dream"). Both PCs need the same kit.
+  Closing the hosting PC's game ends the server too: the other PCs lose it, so finish your matches first.
+  Not THIS PC: a PC playing THIS PC runs no seat desk, and a second PC that joins it gets "Satellite ID error".
 
 ONLINE (play with others on one server)
   One PC hosts: "PLAY.exe server" starts only the server, in the background - no game window opens, and the
@@ -423,7 +441,7 @@ ONLINE (play with others on one server)
   this PC's logs to that server by itself, the same as SEND LOGS: never your club card, and your Windows user name and
   PC name are blanked out. If the game crashed, a memory snapshot of that moment goes with them, so the cause can be
   found (data\dumps keeps the newest 5 on your PC). If the server cannot be reached then, the next start sends it.
-  To switch this off: a line auto_logs=0 in data\panel.txt.
+  To switch this off: SETTINGS > AUTO LOGS > OFF (it writes auto_logs=0 in data\panel.txt).
   A game that ends badly, online or on this PC, also leaves the same ZIP in your Downloads folder, and a message
   says its name - at most once in 30 minutes, and not with auto_logs=0.
 
@@ -467,10 +485,9 @@ WHAT SETUP CHANGES   (UNDO SETUP in SETUP.exe takes all of it back out)
 GOOD TO KNOW
   - Your club card is saved safely: each save goes to a temporary file first and replaces the card in one step, so
     a crash or a power cut cannot leave a broken card. Before the first save of each session the card is copied to
-    data\save\backup (the newest 20 are kept; CLUB CARD lists them). To go back to one: close the game, then copy it
-    over data\save\seat1_club.bin.
-  - Windows may ask whether control_Release.exe may use the network: either answer works, everything stays on
-    this PC.
+    data\save\backup (the newest 20 are kept; CLUB CARD lists the newest three with USE, which puts one back).
+  - Windows may ask whether control_Release.exe may use the network: either answer works for THIS PC, everything
+    stays on this PC. HOST asks Windows itself, so the other PCs get in whatever was answered here.
   - Antivirus programs may dislike bin\winmm.dll (it sits between the game and Windows; it also loads the panel into
     the game). Its source code is in source\.
   - One copy at a time on a PC.
