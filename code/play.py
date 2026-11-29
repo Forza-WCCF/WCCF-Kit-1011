@@ -1317,10 +1317,12 @@ def gone_logs(launchers, alive):
 def crashed_logs(launchers, alive, read_log):
     """the logs of the launchers that ended WITHOUT their window being closed (a crash), when another game window of
     the run still runs - then nothing may stop (the player, 2026-10-07: "no one cabinet can restart or stop the
-    projector"); None when a window was closed, or when no game window is left to keep running.  An empty list: none
-    has ended (a hand-run "ended") - nothing stops then either"""
+    projector"); None when a window was closed, when a cabinet's crash is recorded fatal (#94: it never comes back,
+    and its run ran on hidden until PLAY refused to start), or when no game window is left to keep running.  An empty
+    list: none has ended (a hand-run "ended") - nothing stops then either"""
     gone = gone_logs(launchers, alive)
-    if any(closed(read_log(log)) for log in gone) or not any(pid in alive for pid in launchers):
+    if any(closed(read_log(log)) or log != "run_projector.txt" and any(s in read_log(log) for s in CRASH_SIGNS)
+           for log in gone) or not any(pid in alive for pid in launchers):
         return None
     return gone
 
@@ -1468,7 +1470,7 @@ def _ended(game):
         return 3
     server_here = running_info().get("mode") == "remote" and any(
         p[2].lower() == "control_release.exe" for p in K.game_processes(game))
-    say("%s - stopping the rest%s." % ("A game window was closed" if any(pid in alive for pid in launchers) else
+    say("%s - stopping the rest%s." % ("A game window was closed or crashed" if any(pid in alive for pid in launchers) else
                                        "No game window is left", " (the server on this PC keeps running)"
                                        if server_here else ""))
     why = went_wrong(gone_logs(launchers, alive))   # not a game the stop is about to end

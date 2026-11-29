@@ -1,7 +1,8 @@
 # check.ps1 - the kit's own checks that need no game (2026-10-08), after build.ps1; CI runs it too (kit.yml):
 #   every script in code\ compiles with the kit's own Python (nothing written)
 #   the key driver's self-test (hardware\keyboard.py --selftest: a scratch file, nothing live)
-#   play.py's choice when a game window ends: a closed window stops the rest, a crash does not (source\test_ended.py)
+#   play.py's choice when a game window ends: a closed window or a cabinet's fatal crash stops the rest, another
+#   crash does not (source\test_ended.py)
 #   the online projector that lost the server comes back, one the player closed does not (source\test_projector_keeper.py)
 #   its restart, OPEN and CLOSE keep the card session's start and never end another process (test_projector_restart.py)
 #   the club card editor's self-test (cards\edit.py --self-test: cards made in memory, no real card)
