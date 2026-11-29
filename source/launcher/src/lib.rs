@@ -10,7 +10,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
-use std::{env, mem};
+use std::{env, fs, mem};
 
 use windows_sys::Win32::Foundation::{FALSE, HANDLE, INVALID_HANDLE_VALUE, TRUE, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Console::{
@@ -36,6 +36,12 @@ impl Kit {
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// SETUP.exe.old, the SETUP an UPDATE moved aside while it ran: removed at the next start of PLAY or SETUP (#95).
+    /// Only that one file in the kit folder; while it still runs, it stays for the next start.
+    pub fn remove_old_setup(&self) {
+        let _ = fs::remove_file(self.dir.join("SETUP.exe.old"));
     }
 
     fn python(&self) -> PathBuf {
@@ -124,5 +130,28 @@ fn wait_key(limit: Option<Duration>) {
         if read == 1 && u32::from(rec.EventType) == KEY_EVENT && unsafe { rec.Event.KeyEvent.bKeyDown } != 0 {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_setup_removed_and_nothing_else() {
+        let dir = env::temp_dir().join(format!("wccf-kit-old-setup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for f in ["SETUP.exe.old", "SETUP.exe", "PLAY.exe.old", "SETUP.exe.old.txt"] {
+            fs::write(dir.join(f), "x").unwrap();
+        }
+        let kit = Kit { dir: dir.clone() };
+        kit.remove_old_setup();
+        assert!(!dir.join("SETUP.exe.old").exists());
+        for f in ["SETUP.exe", "PLAY.exe.old", "SETUP.exe.old.txt"] {
+            assert!(dir.join(f).exists(), "{f} must stay");
+        }
+        kit.remove_old_setup(); // gone already: no error
+        let _ = fs::remove_dir_all(&dir);
     }
 }

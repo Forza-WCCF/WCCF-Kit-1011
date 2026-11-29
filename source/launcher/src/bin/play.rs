@@ -15,6 +15,7 @@ use launcher::release::{LatestRelease, is_newer};
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let kit = Kit::here();
+    kit.remove_old_setup(); // left by an UPDATE: a player who only uses PLAY afterwards would keep it
     if args.first().is_some_and(|a| a == "--watch") {
         launcher::watch(&kit);
         return ExitCode::SUCCESS;
