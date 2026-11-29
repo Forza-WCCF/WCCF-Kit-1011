@@ -910,9 +910,10 @@ def play(debug, mode="local", ip=None, seat_no=None, dream=False):
     known = running_roles()
     busy = not_server_side(running, known) if mode == "remote" else running
     if busy:
-        say("Already running (%s) - close the game's window first (a game that is stuck: PLAY.exe stop)." %
-            ", ".join(sorted({p[2] for p in busy})))
-        return 3
+        server_here = mode == "remote" and any(p[2].lower() == "control_release.exe" for p in running)
+        if not end_leftover(busy, server_here):
+            return 3
+        running = K.game_processes(game) + kit_pythons()      # the server on this PC, kept for an online start
     if mode == "remote" and not dream:       # where this server's players sign in: wccf.online, or the server's own
         use_bank(ip)                         # card bank - before SIGN OUT and the sign-in below
     apply_account_request()                  # SETTINGS' SIGN OUT: before the sign-in below asks
@@ -1389,17 +1390,45 @@ def save_logs(game=None, note=None):
         return None
 
 
+def message_box(buttons):
+    """Windows PowerShell's message box with $env:WCCF_MESSAGE; it prints the button pressed (OK, Yes, No)"""
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
+            "Add-Type -AssemblyName PresentationFramework; "
+            "[System.Windows.MessageBox]::Show($env:WCCF_MESSAGE, 'WCCF 2010-11', '%s')" % buttons]
+
+
 def tell_player(text):
     """a message box from Windows PowerShell, a process of its own: `ended` and PLAY.exe's watcher never wait on it,
     and it is no kit python, which a start would take for a run still going.  No PowerShell (Wine): nothing"""
     try:
-        subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
-                          "Add-Type -AssemblyName PresentationFramework; "
-                          "[void][System.Windows.MessageBox]::Show($env:WCCF_MESSAGE, 'WCCF 2010-11')"],
-                         env=dict(os.environ, WCCF_MESSAGE=text), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, creationflags=0x00000008 | 0x00000200)  # DETACHED, NEW_PROCESS_GROUP
+        subprocess.Popen(message_box("OK"), env=dict(os.environ, WCCF_MESSAGE=text), stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=0x00000008 | 0x00000200)  # DETACHED, NEW_PROCESS_GROUP
     except OSError:
         pass
+
+
+def ask_player(text):
+    """tell_player's box with Yes and No, waited on: True only for Yes.  No PowerShell (Wine) or no answer: False"""
+    try:
+        r = subprocess.run(message_box("YesNo"), env=dict(os.environ, WCCF_MESSAGE=text), stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, errors="replace", creationflags=0x08000000)  # NO_WINDOW
+        return r.stdout.strip() == "Yes"
+    except OSError:
+        return False
+
+
+def end_leftover(busy, keep_server):
+    """PLAY found a run still going (#94: a crash left it running hidden, and players did not know PLAY.exe stop):
+    a Yes/No box ends it as PLAY.exe stop does - this kit's programs only, by full path, the card rule kept; with
+    keep_server (an online start) a server started on this PC keeps running.  True when nothing is left in the way"""
+    names = ", ".join(sorted({p[2] for p in busy}))
+    if ask_player("The game is still running from your last start, maybe hidden after a crash.\n\n"
+                  "End it and start again? A match still being played ends without saving.") and \
+            stop(False, keep_server=keep_server) == 0:
+        return True
+    say("Already running (%s) - close the game's window first (a game that is stuck: PLAY.exe stop)." % names)
+    return False
 
 
 AUTO_SAVED = os.path.join(K.DATA, "logs_saved.txt")   # its time: the last SAVE LOGS logs_saved_after() made

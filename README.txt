@@ -360,6 +360,7 @@ QUIT
   When seat 1's game crashes, the rest stops too, as at a close. When the projector's crashes, seat 1 plays on. A
   game window that goes some other way stops nothing else; "PLAY.exe stop" ends the rest. The log says what happened
   (data\logs\run_seat1.txt or run_projector.txt).
+  A game still running from the last start (hidden after a crash): PLAY.exe asks whether to end it and start again.
   A game that is stuck (no window to close, or it will not close): "PLAY.exe stop force".
 
 ONLINE (play with others on one server)
