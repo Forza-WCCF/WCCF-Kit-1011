@@ -4629,6 +4629,8 @@ static void set_draw(IDirect3DDevice9 *dev)
         _snprintf(v, sizeof v, "%s", g_lg_save ? "packing - a few seconds" : "packing and sending - a few seconds");
         col = yellow;
     }
+    else if (st.host[0]) { _snprintf(v, sizeof v, "never your club card - SAVE: in Downloads, SEND: to your own server "
+                                                 "(data\\player_logs)"); col = grey; }   // HOSTING (2026-11-29)
     else if (!valid_ipv4(g_server)) { _snprintf(v, sizeof v, "SAVE: in your Downloads folder.  SEND: to the server under PLAY ON"); col = grey; }
     else { _snprintf(v, sizeof v, "never your club card - SAVE: in Downloads, SEND: to the server at %s", g_server); col = grey; }
     v[sizeof v - 1] = 0;
@@ -4641,7 +4643,7 @@ static void set_draw(IDirect3DDevice9 *dev)
     put_str(dev, g.lx + 12.0f * s, y, 0.44f * s, grey, "AUTO LOGS");
     put_fit(dev, (float)g.autolog[1].right + 18.0f * s, y, 0.40f * s, grey, g_auto_off
             ? "OFF: nothing by itself after a crash - SEND LOGS and SAVE LOGS still work"
-            : "ON: after a crash or a lost link, the logs go to your server, and a ZIP to Downloads",
+            : "ON: after a crash or a lost link, the logs are handed over by themselves",
             g.x1 - (float)g.autolog[1].right - 42.0f * s);
     if (g_bmsg[0] && (LONG)(g_bmsg_until - now) > 0) {                                          // the last change
         RECT nr = RC(g.x0 + (g.x1 - g.x0) * 0.2f, g_ch - 70.0f * s, g.x1 - (g.x1 - g.x0) * 0.2f, g_ch - 22.0f * s);
@@ -4818,20 +4820,21 @@ static void set_click(HWND h, int x, int y)                     // a press insid
             } else note_locked(red, "could not ask for it - try again");
         } else if (in_rect(&g.logs, x, y)) {                  // SEND LOGS: click twice
             DWORD now = GetTickCount(), yellow = D3DCOLOR_ARGB(255, 255, 214, 40);
+            const char *to = g_st.host[0] ? g_st.host : g_server;  // HOSTING: this PC's own server (2026-11-29)
             if (g_lg_sent || !strcmp(g_lg_res, "sending") || !strcmp(g_lg_res, "saving")) {
                 note_locked(yellow, "already packing - a few seconds");
-            } else if (!valid_ipv4(g_server)) {
+            } else if (!valid_ipv4(to)) {
                 note_locked(red, "type the server's address under PLAY ON first - the logs go there");
             } else if (!g_lg_armed || (LONG)(g_lg_armed - now) <= 0) {
                 g_lg_armed = now + 8000;
-                note_locked(yellow, "click SEND LOGS again to send this game's logs to %s", g_server);
+                note_locked(yellow, "click SEND LOGS again to send this game's logs to %s", to);
                 logline("settings: send logs armed");
             } else {
                 g_lg_armed = 0;
-                if (sendlogs_request(g_server)) {
+                if (sendlogs_request(to)) {
                     g_lg_save = 0; g_lg_sent = now; g_lg_res[0] = 0;
-                    note_locked(green, "sending this game's logs to %s", g_server);
-                    logline("settings: send logs asked (to %s)", g_server);
+                    note_locked(green, "sending this game's logs to %s", to);
+                    logline("settings: send logs asked (to %s)", to);
                 } else note_locked(red, "could not ask for it - try again");
             }
         } else if (in_rect(&g.projrs, x, y) && g_st.proj) {   // OPEN / CLOSE PROJECTOR: click twice; the cabinet plays on
