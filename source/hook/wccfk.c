@@ -1592,8 +1592,9 @@ static void msaa_apply(IDirect3D9 *d3d)
  * game's device there ("D3D12: Removing Device.") a few minutes in; 31.0.101.5590 and later do not (#89, a VM with an
  * N100's graphics, 2026-11-29).
  * So the game's IDirect3D9::CreateDevice (vtable slot 16) is wrapped to write one line per device (the adapter, the
- * driver and its version, the layer yes / no, the flags, CreateDevice's result) and, on the layer with such an Intel
- * driver, to tell the player to update it (old_driver_warning). */
+ * driver and its version, the layer yes / no, the flags, CreateDevice's result) and, when the new device is on the
+ * layer (it answers IDirect3DDevice9On12) with such an Intel driver, to tell the player to update it
+ * (old_driver_warning). */
 #define SLOT_CREATEDEVICE (offsetof(IDirect3D9Vtbl, CreateDevice) / sizeof(void *))
 typedef char slot_createdevice_is_16[SLOT_CREATEDEVICE == 16 ? 1 : -1];      /* d3d9.h's IDirect3D9 */
 
@@ -1641,46 +1642,56 @@ static void old_driver_warning(const D3DADAPTER_IDENTIFIER9 *id)
         CloseHandle(t);
 }
 
+/* d3d9on12.h's IID_IDirect3DDevice9On12, here so the build needs neither d3d12.h nor dxguid.lib */
+static const GUID iid_device9on12 = { 0xe7fda234, 0xb589, 0x4049, { 0x94, 0x0d, 0x88, 0x78, 0x97, 0x75, 0x31, 0xc8 } };
+
 static HRESULT WINAPI hook_CreateDevice(IDirect3D9 *d3d, UINT adapter, D3DDEVTYPE type, HWND wnd, DWORD flags,
                                         D3DPRESENT_PARAMETERS *pp, IDirect3DDevice9 **dev)
 {
     static LONG said = 0;
     D3DADAPTER_IDENTIFIER9 id;
-    D3DCAPS9 caps;
     HRESULT hr;
-    int on12;
+    void *q = NULL;
+    int id_ok, on12 = 0;
     ZeroMemory(&id, sizeof id);
-    IDirect3D9_GetAdapterIdentifier(d3d, adapter, 0, &id);
-    IDirect3D9_GetDeviceCaps(d3d, adapter, type, &caps);       /* the driver is loaded by now, the layer too */
-    /* shortcut: the layer loaded in the process, not this adapter's (a hybrid PC's native device reads "yes" too); ask
-     * the device (IDirect3DDevice9On12) when a log shows such a PC */
-    on12 = GetModuleHandleA("d3d9on12.dll") != NULL;
+    id_ok = SUCCEEDED(IDirect3D9_GetAdapterIdentifier(d3d, adapter, 0, &id));
     hr = real_CreateDevice(d3d, adapter, type, wnd, flags, pp, dev);
+    /* this device, not the process: a hybrid PC's native device may share the process with the layer */
+    if (SUCCEEDED(hr) && dev && *dev && SUCCEEDED(IDirect3DDevice9_QueryInterface(*dev, &iid_device9on12, &q))) {
+        on12 = 1;
+        ((IUnknown *)q)->lpVtbl->Release((IUnknown *)q);
+    }
     if (InterlockedIncrement(&said) <= 4)                      /* the game's device, the panel's throwaway one */
         logline("graphics: device on \"%.120s\" vendor %04lX device %04lX driver %.60s %u.%u.%u.%u, d3d9on12.dll loaded: %s, "
-                "flags 0x%lX, CreateDevice hr=0x%08lX", id.Description, (unsigned long)id.VendorId,
+                "on D3D9-on-12 (the device answers IDirect3DDevice9On12): %s, flags 0x%lX, CreateDevice hr=0x%08lX",
+                id_ok ? id.Description : "(no adapter identifier)", (unsigned long)id.VendorId,
                 (unsigned long)id.DeviceId, id.Driver, HIWORD(id.DriverVersion.HighPart),
                 LOWORD(id.DriverVersion.HighPart), HIWORD(id.DriverVersion.LowPart), LOWORD(id.DriverVersion.LowPart),
-                on12 ? "yes" : "no", (unsigned long)flags, (unsigned long)hr);
-    if (on12 && old_intel_driver(id.VendorId, (unsigned long)id.DriverVersion.HighPart, id.DriverVersion.LowPart))
+                GetModuleHandleA("d3d9on12.dll") ? "yes" : "no", FAILED(hr) ? "-" : on12 ? "yes" : "no",
+                (unsigned long)flags, (unsigned long)hr);
+    if (on12 && id_ok &&
+        old_intel_driver(id.VendorId, (unsigned long)id.DriverVersion.HighPart, id.DriverVersion.LowPart))
         old_driver_warning(&id);
     return hr;
 }
 
-/* slot 16 of the IDirect3D9 vtable (shared by every IDirect3D9 of that d3d9.dll), once */
+/* slot 16 of the IDirect3D9 vtable (shared by every IDirect3D9 of that d3d9.dll), once; under the log's lock, so two
+ * threads in Direct3DCreate9 patch it once, and real_CreateDevice is set before the slot points at the wrapper */
 static void hook_create_device(IDirect3D9 *d3d)
 {
     void **vt = *(void ***)d3d;
     DWORD prot;
+    EnterCriticalSection(&g_lock);
     if (real_CreateDevice || vt[SLOT_CREATEDEVICE] == (void *)hook_CreateDevice)
-        return;
-    if (!VirtualProtect(&vt[SLOT_CREATEDEVICE], sizeof(void *), PAGE_EXECUTE_READWRITE, &prot)) {
+        ;
+    else if (!VirtualProtect(&vt[SLOT_CREATEDEVICE], sizeof(void *), PAGE_READWRITE, &prot))
         logline("graphics: CreateDevice not wrapped - its table is not writable");
-        return;
+    else {
+        real_CreateDevice = (pfn_CreateDevice)vt[SLOT_CREATEDEVICE];
+        InterlockedExchangePointer(&vt[SLOT_CREATEDEVICE], (void *)hook_CreateDevice);    /* a full barrier */
+        VirtualProtect(&vt[SLOT_CREATEDEVICE], sizeof(void *), prot, &prot);
     }
-    real_CreateDevice = (pfn_CreateDevice)vt[SLOT_CREATEDEVICE];
-    vt[SLOT_CREATEDEVICE] = (void *)hook_CreateDevice;
-    VirtualProtect(&vt[SLOT_CREATEDEVICE], sizeof(void *), prot, &prot);
+    LeaveCriticalSection(&g_lock);
 }
 
 static IDirect3D9 *WINAPI hook_Direct3DCreate9(UINT sdk)
