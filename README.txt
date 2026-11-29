@@ -22,6 +22,19 @@ NEW IN KIT 9.5
     The kit now shows a message at the start when this PC has such a driver, and opens that page if you answer Yes.
   - Updating from kit 9.4: SETUP's UPDATE, then yes to set up the game. Your clubs, keys, settings and sign-in stay.
 
+NEW IN KIT 9.5
+  - Two PCs at home: SETTINGS > PLAY ON > HOST makes this PC the server and a player (DREAM TEAM); Windows asks
+    once to let the other PCs in, and SETTINGS shows what the other PC chooses and types. No router setup.
+    (PLAYING ON TWO PCS AT HOME, below.)
+  - CLUB CARD > BACKUPS: your card's three newest backups, with USE to put one back.
+  - SETTINGS: SAVE LOGS (a ZIP in your Downloads folder) and AUTO LOGS (OFF / ON).
+  - A game still running from the last start: PLAY asks whether to end it, instead of refusing - never a
+    game this PC hosts for other players. A crash never closes the projector.
+  - PLAY no longer stops at 1/6 with the game folder reached through a junction; SETUP notes a kit or game on
+    the Desktop or in OneDrive, and skips download marks; an Intel driver that loses the game's picture gets a
+    warning; the projector fits a screen smaller than its window (125 % / 150 % scaling).
+  - Updating from kit 9.4: SETUP's UPDATE, then yes to set up the game. Your clubs, keys, settings and sign-in stay.
+
 NEW IN KIT 9.4
   - SETUP with English on no longer warns "control_Release.exe is not the Rev D file this kit was tested with": that
     was the kit's own English in the server's program, and SETUP now says so.

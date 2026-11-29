@@ -19,6 +19,14 @@ Community-developed launcher, hardware compatibility tools and an in-game panel 
 
 > **The game is not included, and the kit holds none of Sega's files.** It works with your own copy: what it needs from the game, SETUP makes from that copy, on your PC.
 
+## New in Kit 9.5
+
+- **Two PCs at home** - SETTINGS > PLAY ON > **HOST** makes this PC the server and a player; Windows asks once to let the other PCs in, and SETTINGS shows what the other PC chooses and types. No router setup.
+- **Your card's backups** - CLUB CARD > BACKUPS lists the three newest, each with its club, and USE puts one back.
+- **Logs** - SAVE LOGS puts them in one ZIP in your Downloads folder; AUTO LOGS switches the automatic report on or off; each run names the PC's graphics card.
+- **A game left running** - PLAY asks whether to end it instead of refusing (never a game this PC hosts for others); a crash never closes the projector.
+- **Fixes** - PLAY past 1/6 with the game behind a junction; SETUP's notes for the Desktop and OneDrive; a warning for Intel drivers that lose the picture; the projector fits a smaller screen at 125 % / 150 % scaling.
+
 ## New in Kit 9.4
 
 - **No false warning in SETUP** - with English on it said the server's program "may not work"; that was the kit's own English, and SETUP now says so. A damaged game file gets a message, not a Python error.
