@@ -1604,14 +1604,36 @@ static pfn_CreateDevice real_CreateDevice;
 
 /* An Intel driver that loses the device on the layer (olddriver.h): the player is told while the picture still draws,
  * in a box of its own (the game goes on), once per run - seat 1 and the projector both make devices.  The first of the
- * game's programs to make the named event shows it; each keeps its handle, so the event lasts until the run ends. */
-static wchar_t g_old_driver_msg[1024];
-
-static DWORD WINAPI old_driver_box(LPVOID words)
+ * game's programs to make the named event shows it; each keeps its handle, so the event lasts until the run ends.
+ * The box is Windows' own (not on top), shown by a PowerShell of its own, never a window of the game's: debugger.py
+ * ends the run when the game has no window left, keyboard.py presses the game's keys while a game window is in front
+ * (Enter on the box would be START), the panel takes the game's biggest window.  Its words go in its environment, so
+ * the command line holds no text.  Returns 0, or why it could not start. */
+static DWORD old_driver_box(const wchar_t *title, const wchar_t *text)
 {
-    MessageBoxW(NULL, g_old_driver_msg, old_driver_text[(INT_PTR)words][0],
-                MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
-    return 0;
+    static const wchar_t ps[] = L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+    wchar_t exe[MAX_PATH], cmd[] = L"powershell.exe -NoProfile -NonInteractive -Command \"Add-Type -AssemblyName "
+        L"System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show($env:WCCF_OLD_DRIVER_TEXT, "
+        L"$env:WCCF_OLD_DRIVER_TITLE, 'OK', 'Warning')\"";
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    UINT n = GetSystemDirectoryW(exe, MAX_PATH);       /* a full path: never a powershell.exe in the game's folder */
+    DWORD err = 0;
+    if (!n || n + sizeof ps / sizeof ps[0] > MAX_PATH)
+        return ERROR_PATH_NOT_FOUND;
+    memcpy(exe + n, ps, sizeof ps);
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TITLE", title);
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TEXT", text);
+    if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    } else
+        err = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TITLE", NULL);
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TEXT", NULL);
+    return err;
 }
 
 static void old_driver_warning(const D3DADAPTER_IDENTIFIER9 *id)
@@ -1619,9 +1641,10 @@ static void old_driver_warning(const D3DADAPTER_IDENTIFIER9 *id)
     static LONG once = 0;
     unsigned a = HIWORD(id->DriverVersion.HighPart), b = LOWORD(id->DriverVersion.HighPart),
              c = HIWORD(id->DriverVersion.LowPart), d = LOWORD(id->DriverVersion.LowPart);
-    INT_PTR words = old_driver_words(GetUserDefaultUILanguage());
-    wchar_t ver[48];
-    HANDLE ev, t;
+    int words = old_driver_words(GetUserDefaultUILanguage());
+    wchar_t ver[48], msg[1024];
+    HANDLE ev;
+    DWORD err;
     if (InterlockedExchange(&once, 1))
         return;
     ev = CreateEventA(NULL, TRUE, FALSE, "Local\\wccfk_old_intel_driver");     /* never closed: see above */
@@ -1632,14 +1655,18 @@ static void old_driver_warning(const D3DADAPTER_IDENTIFIER9 *id)
     }
     _snwprintf(ver, 47, L"%u.%u.%u.%u", a, b, c, d);
     ver[47] = 0;
-    _snwprintf(g_old_driver_msg, 1023, old_driver_text[words][1], ver);
-    g_old_driver_msg[1023] = 0;
-    t = CreateThread(NULL, 0, old_driver_box, (LPVOID)words, 0, NULL);
-    logline("graphics: Intel driver %u.%u.%u.%u is older than 31.0.101.5590 on the D3D9-on-12 layer - the picture goes "
-            "black a few minutes in (#89); %s", a, b, c, d,
-            t ? "the player is told to update it (a message box)" : "the warning's message box could not start");
-    if (t)
-        CloseHandle(t);
+    _snwprintf(msg, 1023, old_driver_text[words][1], ver);
+    msg[1023] = 0;
+    err = old_driver_box(old_driver_text[words][0], msg);
+    if (err)
+        logline("graphics: Intel driver %u.%u.%u.%u is older than 31.0.101.5590 on the D3D9-on-12 layer - the picture "
+                "goes black a few minutes in (#89); the warning could not start (powershell.exe, error %lu)",
+                a, b, c, d, err);
+    else
+        logline("graphics: Intel driver %u.%u.%u.%u is older than 31.0.101.5590 on the D3D9-on-12 layer - the picture "
+                "goes black a few minutes in (#89); the player is told to update it (a message box from "
+                "powershell.exe)",
+                a, b, c, d);
 }
 
 /* d3d9on12.h's IID_IDirect3DDevice9On12, here so the build needs neither d3d12.h nor dxguid.lib */
