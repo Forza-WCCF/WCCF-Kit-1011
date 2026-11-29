@@ -32,6 +32,17 @@ game is not included. Newest first; each date is the day that kit was built.
   (`code\cards\wallet.py`, `code\cards\view.py`, `source\panel\wccfpanel.c`).
 - SETTINGS > AUTO LOGS (OFF / ON): whether a game that ends badly hands over its logs by itself. Until now only a line
   `auto_logs=0` typed into `data\panel.txt` switched it off (`source\panel\wccfpanel.c`).
+- SAVE LOGS (SETTINGS > LOGS, beside SEND LOGS) and `PLAY.exe logs`: this game's logs in one ZIP in your Downloads
+  folder - never your club card, names on this PC replaced - for playing on this PC or a game that ends before its
+  SETTINGS can be opened. After a run that went wrong the ZIP is saved by itself and a box says where (not with AUTO
+  LOGS OFF, at most once in 30 minutes). Each start writes `data\logs\system.txt`: Windows, CPU, memory, screens,
+  graphics card and driver, free space, antivirus - never the PC's or your name, addresses or folders
+  (`code\online\send_logs.py`, `code\helpers\system.ps1`, `code\play.py`, `source\panel\wccfpanel.c`).
+- Each game's run log names this PC's graphics cards (`code\hardware\debugger.py`).
+- When PLAY finds the game still running from the last start (a crash left it running hidden), a Yes/No box asks
+  whether to end it and start again, instead of only "Already running". It waits 2 minutes (no answer = No), its
+  default is No, and it is never offered over a server this PC hosts for other players, which is left alone - their
+  matches go on (`code\play.py`).
 
 ### Fixed
 - The projector showed only part of its picture on a screen narrower than its 1600x600 window, such as a 1920x1200
@@ -43,6 +54,18 @@ game is not included. Newest first; each date is the day that kit was built.
 - CLUB CARD's BACKUPS row named a manager transfer's backup as the newest: it now counts this card's own backups only
   (`code\cards\view.py`).
 - SETTINGS: "CONTROLLER IN THE BACKGROUND" ran into its OFF button beside SAVE LOGS; its words are a little smaller.
+- PLAY no longer stops at step 1/6 ("the server did not come up") when the game folder is reached through a junction,
+  a short ~1 name or a drive's top folder (`code\kit_common.py`, `code\play.py`).
+- SETUP: a game copy's download marks (`*Zone.Identifier`) are never linked into `seat1\` (an older one is removed);
+  with the kit's `data` folder missing, the language buttons say so and English/Italian stop before building; a game
+  or kit on the Desktop or under OneDrive gets a note (never a refusal); `SETUP.exe.old` is removed at PLAY's start
+  (`code\setup.py`, `code\english.py`, `source\launcher`).
+- The boxes PLAY shows (the end of a run that went wrong, the Yes/No box) stay on top of the game's windows; the end
+  of a run's box was started in a way that closed it at once, so it never showed (`code\play.py`).
+- The Intel driver warning opens Intel's page through Windows (WMI), so a browser it starts is never part of the game
+  and is not closed with it (`source\hook\olddriver.h`).
+- A cabinet's crash never stops the projector: the run it leaves is ended by the next PLAY's Yes/No box
+  (`code\play.py`).
 
 ## Kit 9.4 - 2026-11-19
 

@@ -2,7 +2,8 @@
 """test_leftover_run.py - a run still going when PLAY starts (#94, check.ps1 runs it; no game, no box shown):
 PLAY asks with a Yes/No box; Yes ends that run as PLAY.exe stop does, No (or no box) refuses as before.  Then with
 stand-in processes (build\\zz_spin.exe copied as two scratch kits' Pythons and game programs): a cabinet's fatal
-crash leaves nothing of its run running, and the box's Yes ends only that kit's programs, never the other kit's.
+crash stops nothing (the projector keeps running - Kit 9.5's review), and the box's Yes then ends that run - only that
+kit's programs, never the other kit's.
     python source\\test_leftover_run.py"""
 import json
 import os
@@ -31,13 +32,14 @@ def answer(yes, rc=0):
 
 
 answer(True)
-assert play.end_leftover(BUSY, False) and stops == [(False, False)] and not said, (stops, said)
+BOX = "The game is still running from your last start - a box asks whether to end it (it waits 120 s)."
+assert play.end_leftover(BUSY, False) and stops == [(False, False)] and said == [BOX], (stops, said)
 assert "still running" in asked[0] and "Yes" not in asked[0], "the box says what runs, its buttons say Yes / No"
 n += 2
 del stops[:], said[:]
 answer(False)
 assert not play.end_leftover(BUSY, True) and stops == [], "No: nothing stopped"
-assert said == ["Already running (control_Release.exe, python.exe) - close the game's window first (a game that is "
+assert said == [BOX, "Already running (control_Release.exe, python.exe) - close the game's window first (a game that is "
                 "stuck: PLAY.exe stop)."], said
 n += 2
 del stops[:], said[:]
@@ -117,14 +119,11 @@ try:
         f.write("  t+737.2s SECOND-chance / FATAL exception 0xC0000005 at 0x6D5D50A1\n")
     assert len(ours()) == 4
     rc = play._ended(game)
-    assert rc == 0 and gone(run), "a cabinet's fatal crash left its run running: rc %r" % rc
-    assert saved and "crash recorded" in " ".join(saved[0]), saved
-    assert not os.path.exists(play.RUNNING), "running.json kept after the stop"
-    n += 3
+    assert rc == 3 and all(p.poll() is None for p in run), "a cabinet's fatal crash stopped its run: rc %r" % rc
+    assert os.path.exists(play.RUNNING), "running.json dropped while the run goes on"
+    n += 2
 
-    run = [spin(a, r"python\python.exe"), spin(a, r"extracted\control_Release.exe"),
-           spin(a, r"extracted\match_Release.exe")]
-    play.ask_player = lambda text: True
+    play.ask_player = lambda text: True                 # the next start finds that run: the box's Yes ends it
     assert play.end_leftover(ours(), False) and gone(run), "the box's Yes left kit a's programs running"
     n += 1
     assert all(p.poll() is None for p in other), "a stop of kit a ended another kit's programs"

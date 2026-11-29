@@ -62,10 +62,11 @@ int main(int argc, char **argv)
     }
     /* the box's PowerShell: Yes / No, its words only from the environment, Yes opens only Intel's page */
     CHECK(!wcscmp(OLD_DRIVER_URL, link), "the box opens the page the texts show");
-    CHECK(wcsstr(old_driver_cmd, L"-ArgumentList 'https://www.intel.com/content/www/us/en/download/864990/"
-                                 L"intel-11th-14th-gen-processor-graphics-windows.html' ") != NULL &&
+    CHECK(wcsstr(old_driver_cmd, L"Invoke-CimMethod -ClassName Win32_Process -MethodName Create") != NULL &&
+          wcsstr(old_driver_cmd, L"CommandLine = ($env:SystemRoot + '\\explorer.exe https://www.intel.com/content/www/us/"
+                                 L"en/download/864990/intel-11th-14th-gen-processor-graphics-windows.html') }") != NULL &&
           !wcsstr(wcsstr(old_driver_cmd, L"https://") + 8, L"https://"),
-          "the command opens Intel's page, nothing else");
+          "the command opens Intel's page, nothing else - through WMI, never as the game's child");
     CHECK(wcsstr(old_driver_cmd, L"Text = $env:WCCF_OLD_DRIVER_TITLE;") &&
           wcsstr(old_driver_cmd, L"Text = $env:WCCF_OLD_DRIVER_TEXT;") &&
           wcsstr(old_driver_cmd, L"$env:WCCF_OLD_DRIVER_YES, 'Yes'") &&

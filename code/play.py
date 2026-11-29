@@ -928,6 +928,10 @@ def play(debug, mode="local", ip=None, seat_no=None, dream=False):
     busy = not_server_side(running, known) if mode == "remote" else running
     if busy:
         server_here = mode == "remote" and any(p[2].lower() == "control_release.exe" for p in running)
+        if mode != "remote" and hosting_here(running):     # other players' server: never ended by a box (2026-11-29)
+            say("This PC hosts a game for other players (HOST or PLAY.exe server) and it is still running - it was left "
+                "alone, so their matches go on. To end it: close the hosting game's window, or PLAY.exe stop.")
+            return 3
         if not end_leftover(busy, server_here):
             return 3
         running = K.game_processes(game) + kit_pythons()      # the server on this PC, kept for an online start
@@ -1339,12 +1343,12 @@ def gone_logs(launchers, alive):
 def crashed_logs(launchers, alive, read_log):
     """the logs of the launchers that ended WITHOUT their window being closed (a crash), when another game window of
     the run still runs - then nothing may stop (the player, 2026-10-07: "no one cabinet can restart or stop the
-    projector"); None when a window was closed, when a cabinet's crash is recorded fatal (#94: it never comes back,
-    and its run ran on hidden until PLAY refused to start), or when no game window is left to keep running.  An empty
-    list: none has ended (a hand-run "ended") - nothing stops then either"""
+    projector" - a cabinet's crash too, fatal or not: Kit 9.5's review took back #100's stop at a fatal one, and the
+    run it leaves is ended by PLAY's next start, with the player's Yes - #94); None when a window was closed, or when
+    no game window is left to keep running.  An empty list: none has ended (a hand-run "ended") - nothing stops then
+    either"""
     gone = gone_logs(launchers, alive)
-    if any(closed(read_log(log)) or log != "run_projector.txt" and any(s in read_log(log) for s in CRASH_SIGNS)
-           for log in gone) or not any(pid in alive for pid in launchers):
+    if any(closed(read_log(log)) for log in gone) or not any(pid in alive for pid in launchers):
         return None
     return gone
 
@@ -1411,11 +1415,20 @@ def save_logs(game=None, note=None):
         return None
 
 
+BOX_FLAGS = 0x08000000 | 0x00000200   # CREATE_NO_WINDOW, NEW_PROCESS_GROUP - never DETACHED_PROCESS: a detached
+                                      # PowerShell ends at once (exit 0) and shows nothing (seen 2026-11-29, Kit 9.5's
+                                      # review: #92's box after a bad run never appeared)
+
+
 def message_box(buttons):
-    """Windows PowerShell's message box with $env:WCCF_MESSAGE; it prints the button pressed (OK, Yes, No)"""
+    """Windows PowerShell's message box with $env:WCCF_MESSAGE; it prints the button pressed (OK, Yes, No).
+    DefaultDesktopOnly keeps it on top, in front of the game's windows (without it, it opened behind them - 2026-11-29);
+    a Yes/No box's default is No, so a stray Enter ends nothing"""
+    icon, default = ("Question", "No") if buttons == "YesNo" else ("Information", "OK")
     return ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
             "Add-Type -AssemblyName PresentationFramework; "
-            "[System.Windows.MessageBox]::Show($env:WCCF_MESSAGE, 'WCCF 2010-11', '%s')" % buttons]
+            "[System.Windows.MessageBox]::Show($env:WCCF_MESSAGE, 'WCCF 2010-11', '%s', '%s', '%s', "
+            "'DefaultDesktopOnly')" % (buttons, icon, default)]
 
 
 def tell_player(text):
@@ -1424,18 +1437,33 @@ def tell_player(text):
     try:
         subprocess.Popen(message_box("OK"), env=dict(os.environ, WCCF_MESSAGE=text), stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         creationflags=0x00000008 | 0x00000200)  # DETACHED, NEW_PROCESS_GROUP
+                         creationflags=BOX_FLAGS)
     except OSError:
         pass
 
 
+def hosting_here(running):
+    """this PC's server serves other players: started with "server" (running.json mode "server") or by HOST
+    (data\\hosting.txt), and its server program runs (2026-11-29, the review of #100: the leftover box's Yes ended
+    such a server, and every connected player's match with it)"""
+    return any(p[2].lower() == "control_release.exe" for p in running) and \
+        (running_info().get("mode") == "server" or os.path.exists(HOSTING))
+
+
+ASK_WAIT = 120                     # seconds the leftover box waits for an answer; none = No (the review of #100)
+
+
 def ask_player(text):
-    """tell_player's box with Yes and No, waited on: True only for Yes.  No PowerShell (Wine) or no answer: False"""
+    """tell_player's box with Yes and No, waited on: True only for Yes.  No PowerShell (Wine), no answer within
+    ASK_WAIT, or the keeper's start (nobody there to answer): False"""
+    if os.environ.get("WCCF_KEEPER"):
+        return False
     try:
         r = subprocess.run(message_box("YesNo"), env=dict(os.environ, WCCF_MESSAGE=text), stdin=subprocess.DEVNULL,
-                           capture_output=True, text=True, errors="replace", creationflags=0x08000000)  # NO_WINDOW
+                           capture_output=True, text=True, errors="replace", creationflags=BOX_FLAGS,
+                           timeout=ASK_WAIT)
         return r.stdout.strip() == "Yes"
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return False
 
 
@@ -1444,6 +1472,7 @@ def end_leftover(busy, keep_server):
     a Yes/No box ends it as PLAY.exe stop does - this kit's programs only, by full path, the card rule kept; with
     keep_server (an online start) a server started on this PC keeps running.  True when nothing is left in the way"""
     names = ", ".join(sorted({p[2] for p in busy}))
+    say("The game is still running from your last start - a box asks whether to end it (it waits %d s)." % ASK_WAIT)
     if ask_player("The game is still running from your last start, maybe hidden after a crash.\n\n"
                   "End it and start again? A match still being played ends without saving.") and \
             stop(False, keep_server=keep_server) == 0:
@@ -1765,8 +1794,7 @@ def host(debug):
         return play(debug)
     say("HOST: this PC is the server for the PCs on its network (%s), and plays on it too, as DREAM TEAM." % ip)
     lan.ensure(game, say)
-    if not (running_info().get("mode") == "server" and
-            any(p[2].lower() == "control_release.exe" for p in K.game_processes(game))):
+    if not hosting_here(K.game_processes(game)):          # a server this PC already hosts: joined, not started again
         rc = play(debug, "server")
         if rc:
             return rc

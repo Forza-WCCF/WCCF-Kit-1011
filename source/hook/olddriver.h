@@ -61,8 +61,11 @@ static const wchar_t *const old_driver_text[3][4] = {
  * maximized seat never hides it; it closes when answered.  Mouse only: Yes and No are labels, which never take the
  * keyboard, no Accept or Cancel button, no close box, and a close by key (Alt+F4) is refused - keyboard.py gives the
  * game its keys again as soon as the box is gone, so a box closed by Enter's key down handed the game START.  Yes
- * hands OLD_DRIVER_URL to explorer.exe, which gives it to the default browser and ends: a browser started from here
- * would be a child of the game, debugged by debugger.py and ended with the run.  Its exit code: old_driver_choice. */
+ * hands OLD_DRIVER_URL to explorer.exe, which gives it to the default browser - started through WMI (Win32_Process
+ * Create; Kit 9.5's review): its parent is then Windows' WMI host, never the game, which debugger.py debugs with all
+ * its children and ends with the run - an explorer.exe started from here that opened the browser itself would have
+ * taken the browser down with the game.  WMI starts it in this user's session, on the desktop, with no administrator
+ * (checked 2026-11-29).  Its exit code: old_driver_choice. */
 static const wchar_t old_driver_cmd[] =
     L"powershell.exe -NoProfile -NonInteractive -Command \"Add-Type -AssemblyName System.Windows.Forms; "
     L"$global:r = ''; "
@@ -81,8 +84,9 @@ static const wchar_t old_driver_cmd[] =
     L"$f.add_Shown({ $f.Activate() }); "
     L"[System.Windows.Forms.Application]::Run($f); "
     L"if ([string]$global:r -ne 'Yes') { exit 7 }; "
-    L"try { Start-Process -FilePath ($env:SystemRoot + '\\explorer.exe') -ArgumentList '" OLD_DRIVER_URL L"' "
-    L"-ErrorAction Stop; exit 6 } catch { exit 8 }\"";
+    L"try { $c = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -ErrorAction Stop -Arguments "
+    L"@{ CommandLine = ($env:SystemRoot + '\\explorer.exe " OLD_DRIVER_URL L"') }; "
+    L"if ($c.ReturnValue -eq 0) { exit 6 } else { exit 8 } } catch { exit 8 }\"";
 
 /* old_driver_cmd's exit code, for the log */
 static const char *old_driver_choice(unsigned long code)

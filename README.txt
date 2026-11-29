@@ -374,10 +374,12 @@ QUIT
   close only shows a warning over the game; close again within 8 seconds to quit anyway.
   A server started with "PLAY.exe server" has no window: "PLAY.exe stop" ends it. A cabinet that played on it from
   this same PC leaves it running for the other players when its window closes.
-  When seat 1's game crashes, the rest stops too, as at a close. When the projector's crashes, seat 1 plays on. A
-  game window that goes some other way stops nothing else; "PLAY.exe stop" ends the rest. The log says what happened
-  (data\logs\run_seat1.txt or run_projector.txt).
-  A game still running from the last start (hidden after a crash): PLAY.exe asks whether to end it and start again.
+  A game window that goes by itself (a crash, not a close) stops nothing else: the projector keeps running, and
+  seat 1 plays on when the projector's crashes. The log says what happened (data\logs\run_seat1.txt or
+  run_projector.txt).
+  A game still running from the last start (after a crash): PLAY.exe asks, in a Yes/No box, whether to end it and
+  start again (no answer in 2 minutes = No). A game this PC hosts for other players (HOST, PLAY.exe server) is never
+  ended that way: close the hosting game's window, or PLAY.exe stop.
   A game that is stuck (no window to close, or it will not close): "PLAY.exe stop force".
 
 PLAYING ON TWO PCS AT HOME (HOST)

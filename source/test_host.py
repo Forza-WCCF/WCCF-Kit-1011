@@ -188,6 +188,43 @@ try:
     play.kit_pythons, play.K.game_processes = real_kp, real_gp
     del os.environ["WCCF_KEEPER"]
 
+    # ---- the leftover box (#100, Kit 9.5's review): never offered over a server other players use; never for the
+    # keeper; no answer within its time = No
+    saved = {k: getattr(play, k) for k in ("setup_state", "kit_pythons", "running_roles", "running_info", "end_leftover",
+                                           "say")}
+    boxes = []
+    play.setup_state = lambda: (game, os.path.join(T, "seat1"))
+    play.kit_pythons = lambda: []
+    play.running_roles = lambda: {}
+    play.end_leftover = lambda busy, keep: boxes.append(keep) or False
+    play.say = lambda m: said.append(m)
+    play.K.game_processes = lambda g: [(7, 1, "control_Release.exe", os.path.join(game, "control_Release.exe"))]
+    play.running_info = lambda: {"mode": "server"}
+    check(play.play(False, "local") == 3 and not boxes and "left alone" in said[-1],
+          "THIS PC over a 'PLAY.exe server' server: refused, no box, the server untouched")
+    play.running_info = lambda: {"mode": "remote"}
+    with open(play.HOSTING, "w") as f:
+        f.write("192.168.1.10\n")
+    check(play.play(False, "server") == 3 and not boxes, "a second server start over a HOST run: refused, no box")
+    os.remove(play.HOSTING)
+    play.running_info = lambda: {"mode": "local"}
+    check(play.play(False, "local") == 3 and boxes == [False], "a THIS PC run left over: the box is offered")
+    for k, v in saved.items():
+        setattr(play, k, v)
+    play.K.game_processes = real_gp
+    os.environ["WCCF_KEEPER"] = "1"
+    real_run = play.subprocess.run
+    play.subprocess.run = lambda *a, **k: boxes.append("shown")
+    check(play.ask_player("x") is False and "shown" not in boxes, "the keeper's start: no box, No")
+    del os.environ["WCCF_KEEPER"]
+
+    def slow(*a, **k):
+        assert k.get("timeout") == play.ASK_WAIT
+        raise play.subprocess.TimeoutExpired("powershell", k["timeout"])
+    play.subprocess.run = slow
+    check(play.ask_player("x") is False, "no answer within ASK_WAIT: No")
+    play.subprocess.run = real_run
+
     # ---- USE on a backup
     save = os.path.join(T, "save")
     backups = os.path.join(save, "backup")
