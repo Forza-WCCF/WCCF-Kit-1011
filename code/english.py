@@ -777,6 +777,21 @@ def sega_hash(rel):
     return None
 
 
+def no_backup(game):
+    """the files English replaces that are not the originals and have no backup (data\\english_backup lost with a
+    renamed data\\ folder): building from them would stop half way, so main says why before it starts (#95)"""
+    man = load_manifest()
+    lost = []
+    for rel in (BIN, HF, PLAYERS, PROJECTOR, SEAT_EXE):
+        p = where(game, rel)
+        if (rel in man and os.path.isfile(os.path.join(BACK, rel))) or not os.path.isfile(p):
+            continue
+        with open(p, "rb") as f:
+            if sha(norm(f.read(), rel)) != SEGA[rel]:
+                lost.append(rel)
+    return lost
+
+
 def turn_on(game, files):
     man = load_manifest()
     # a file needs its backup made if the list lacks it OR its backup is gone: an "off" stopped half way has put
@@ -842,6 +857,11 @@ def main(argv):
     if mode not in ("on", "off", "check") or lang not in LANGS:
         print(__doc__)
         return 1
+    if not os.path.isdir(K.DATA):                        # renamed or moved: its settings say no game (#95)
+        print("The kit's data folder is missing (%s). If you renamed or moved it, put it back: it holds the game "
+              "folder's setting, your club card and the backup of the game's Japanese files. Otherwise run SETUP.exe "
+              "first." % K.DATA)
+        return 2
     game = K.find_game(K.load_settings().get("game"))
     if not game:
         print("The game is not set up yet - run SETUP.exe first.")
@@ -864,6 +884,11 @@ def main(argv):
                 os.rmdir(BACK)                           # empty now: turn_off took everything else out
             print("  ok    Sega's Japanese files are back (%d files, %d pictures)." % (n, p + m))
             return 0
+        lost = no_backup(game)
+        if lost:
+            raise Failed("%s is not the game's original file and its backup is not in data\\english_backup, so "
+                         "English cannot be built from it. If the kit's data folder was renamed or moved, put it back; "
+                         "otherwise copy the game's original files in again" % lost[0])
         print("  building from your game files ...", flush=True)
         files, notes = build_all(game, lang)
         pics, note = build_pictures(game, lang) if PICTURES else ({}, PICTURES_OFF)

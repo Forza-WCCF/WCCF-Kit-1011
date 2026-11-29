@@ -259,6 +259,8 @@ YOU NEED
 SETUP (once)
   1. Unzip this kit into a folder of its own. Keep the game in a folder of its own too (e.g. D:\Games\WCCF).
      Plain paths are safest: the game has trouble with non-English letters in folder names.
+     When you copy the game, files whose names end in Zone.Identifier and a folder named [SYSTEM] can be
+     skipped: they are not the game's (Windows may refuse to copy the first, error 0x80070057). Setup ignores them.
   2. Drag the game folder onto SETUP.exe. Or open SETUP.exe, pick the game folder (BROWSE, or drag it into the
      window) and click SET UP / REPAIR.
   3. Setup checks that your copy is Rev D, makes the changes listed under WHAT SETUP CHANGES, then makes the card

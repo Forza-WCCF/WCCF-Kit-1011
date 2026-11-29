@@ -306,7 +306,7 @@ fn copy_over(from: &Path, to: &Path, top: bool) -> Result<(), String> {
 }
 
 /// A program that runs (this SETUP.exe) cannot be written over, but it can be moved aside: SETUP.exe.old, deleted
-/// at the next start.
+/// at the next start of PLAY or SETUP (Kit::remove_old_setup).
 fn replace(src: &Path, dst: &Path) -> std::io::Result<()> {
     match fs::copy(src, dst) {
         Ok(_) => Ok(()),
@@ -747,9 +747,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 
 fn main() {
     let kit = Kit::here();
-    if let Ok(me) = env::current_exe() {
-        let _ = fs::remove_file(old_exe(&me));
-    }
+    kit.remove_old_setup();
     // a kit unzipped by hand over an older one: its replaced launchers go
     if let Some(shipped) = manifest(&kit.dir().join("files.txt")) {
         let legacy: Vec<String> = LEGACY.iter().map(|&f| f.to_owned()).collect();
