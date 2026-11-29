@@ -121,6 +121,8 @@ if ($LASTEXITCODE) { $failed += 'a missing card catalogue does not stop a start'
 if ($LASTEXITCODE) { $failed += 'setup leaves only the game''s folders out of Windows Defender, with the player''s Yes; undo puts them back' }
 & $py -I (Join-Path $PSScriptRoot 'test_setup_kit_english.py') | Select-Object -Last 1
 if ($LASTEXITCODE) { $failed += 'SETUP tells a game another copy of the kit made English from a foreign file' }
+& $py -I (Join-Path $PSScriptRoot 'test_setup_zone.py') | Select-Object -Last 1
+if ($LASTEXITCODE) { $failed += 'SETUP never links Windows'' Zone.Identifier marks or [SYSTEM] into seat1\' }
 
 & $py -I (Join-Path $PSScriptRoot 'test_old_layout.py') | Select-Object -Last 1
 if ($LASTEXITCODE) { $failed += 'an older kit''s scripts\ bin\ overlay\ tidied, the catalogue moved to data\cache\' }

@@ -66,6 +66,9 @@ JUNCTIONS = ["AI", "data", "lighting", "Microsoft.VC90.CRT", "Microsoft.VC90.MFC
              "update"]
 NO_LINK = re.compile(r"^(busram\d+\.bin|eeprom\d+\.bin|logowin_messages\.txt|client_release\.exe|wccfk\.dll|"
                      r"winmm\.dll|mxsram\.bin|.*\.log|.*\.bmp|.*\.tmp)$", re.I)
+# a copy made from some extracts carries the download mark Windows keeps beside a file ("name:Zone.Identifier", saved
+# as name_Zone.Identifier, or with WSL's stand-in for ":"): not the game's, never linked into seat1\ (#95)
+ZONE_MARK = re.compile(r"[:_\uf03a]zone\.identifier$", re.I)
 SEAT_DATA = re.compile(r"^(busram\d+\.bin|eeprom\d+\.bin|mxsram\.bin|fpr_table\d\.txt|fpr_panel_state\.json)$", re.I)
 MARKER = ".wccf-kit"
 WINMM = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "SysWOW64", "winmm.dll")
@@ -367,7 +370,7 @@ def link_seat(seat, game):
     linked = new = 0
     for n in sorted(os.listdir(game)):
         src = os.path.join(game, n)
-        if not os.path.isfile(src) or NO_LINK.match(n):
+        if not os.path.isfile(src) or NO_LINK.match(n) or ZONE_MARK.search(n):
             continue
         dst = os.path.join(seat, n)
         if os.path.exists(dst) and os.path.samefile(src, dst):
@@ -381,6 +384,9 @@ def link_seat(seat, game):
             raise Failed("could not link %s (%s) - the game must be on an NTFS drive" % (n, ex))
         linked += 1
         new += 1
+    for n in os.listdir(seat):                           # one an earlier setup linked: the link only goes
+        if ZONE_MARK.search(n) and os.path.isfile(os.path.join(seat, n)):
+            os.remove(os.path.join(seat, n))
     ok("%d file links to extracted\\ (%d new)" % (linked, new))
 
 
