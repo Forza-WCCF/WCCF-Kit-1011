@@ -1620,7 +1620,7 @@ static DWORD WINAPI old_driver_answer(LPVOID proc)        /* the player's Yes or
 }
 
 /* 0, or why the box could not start */
-static DWORD old_driver_box(const wchar_t *title, const wchar_t *text)
+static DWORD old_driver_box(const wchar_t *const words[4], const wchar_t *text)
 {
     static const wchar_t ps[] = L"\\WindowsPowerShell\\v1.0\\powershell.exe";
     wchar_t exe[MAX_PATH], cmd[sizeof old_driver_cmd / sizeof old_driver_cmd[0]];     /* CreateProcessW writes in it */
@@ -1635,8 +1635,10 @@ static DWORD old_driver_box(const wchar_t *title, const wchar_t *text)
     memcpy(cmd, old_driver_cmd, sizeof cmd);
     ZeroMemory(&si, sizeof si);
     si.cb = sizeof si;
-    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TITLE", title);
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TITLE", words[0]);
     SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TEXT", text);
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_YES", words[2]);
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_NO", words[3]);
     if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
         CloseHandle(pi.hThread);
         if ((t = CreateThread(NULL, 0, old_driver_answer, pi.hProcess, 0, NULL)) != NULL)
@@ -1647,6 +1649,8 @@ static DWORD old_driver_box(const wchar_t *title, const wchar_t *text)
         err = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
     SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TITLE", NULL);
     SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TEXT", NULL);
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_YES", NULL);
+    SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_NO", NULL);
     return err;
 }
 
@@ -1671,7 +1675,7 @@ static void old_driver_warning(const D3DADAPTER_IDENTIFIER9 *id)
     ver[47] = 0;
     _snwprintf(msg, 1023, old_driver_text[words][1], ver);
     msg[1023] = 0;
-    err = old_driver_box(old_driver_text[words][0], msg);
+    err = old_driver_box(old_driver_text[words], msg);
     if (err)
         logline("graphics: Intel driver %u.%u.%u.%u is older than 31.0.101.5590 on the D3D9-on-12 layer - the picture "
                 "goes black a few minutes in (#89); the warning could not start (powershell.exe, error %lu)",

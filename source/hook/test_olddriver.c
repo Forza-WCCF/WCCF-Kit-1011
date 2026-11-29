@@ -44,7 +44,8 @@ int main(int argc, char **argv)
         const wchar_t *t = old_driver_text[i][1], *p = wcschr(t, L'%');
         wchar_t msg[1024];
         int n = _snwprintf(msg, 1023, t, L"65535.65535.65535.65535");      /* as wccfk.c, the longest version */
-        CHECK(old_driver_text[i][0][0] != 0, "each language has a title");
+        CHECK(old_driver_text[i][0][0] && old_driver_text[i][2][0] && old_driver_text[i][3][0],
+              "each language has a title, Yes and No");
         CHECK(p && p[1] == L'l' && p[2] == L's' && !wcschr(p + 1, L'%'), "one %ls (the version), no other %");
         CHECK(n > 0 && n < 1023 && wcsstr(msg, L"65535.65535.65535.65535") != NULL,
               "each text, formatted with the longest version, fits wccfk.c's buffer and shows the version");
@@ -65,8 +66,16 @@ int main(int argc, char **argv)
                                  L"intel-11th-14th-gen-processor-graphics-windows.html' ") != NULL &&
           !wcsstr(wcsstr(old_driver_cmd, L"https://") + 8, L"https://"),
           "the command opens Intel's page, nothing else");
-    CHECK(wcsstr(old_driver_cmd, L"'YesNo', 'Warning'") && wcsstr(old_driver_cmd, L"$env:WCCF_OLD_DRIVER_TEXT, "
-          L"$env:WCCF_OLD_DRIVER_TITLE"), "Yes / No, the words from the environment");
+    CHECK(wcsstr(old_driver_cmd, L"Text = $env:WCCF_OLD_DRIVER_TITLE;") &&
+          wcsstr(old_driver_cmd, L"Text = $env:WCCF_OLD_DRIVER_TEXT;") &&
+          wcsstr(old_driver_cmd, L"$env:WCCF_OLD_DRIVER_YES, 'Yes'") &&
+          wcsstr(old_driver_cmd, L"$env:WCCF_OLD_DRIVER_NO, 'No'"),
+          "Yes / No, the words from the environment");
+    CHECK(wcsstr(old_driver_cmd, L"TopMost = $true") && !wcsstr(old_driver_cmd, L"TopMost = $false"),
+          "on top for as long as it is open");
+    CHECK(!wcsstr(old_driver_cmd, L"MessageBox]") && !wcsstr(old_driver_cmd, L"Button") &&
+          wcsstr(old_driver_cmd, L"ControlBox = $false") && wcsstr(old_driver_cmd, L"$_.Cancel = $true"),
+          "mouse only: no button the keyboard reaches, no close box, a close by key refused");
     CHECK(wcschr(old_driver_cmd, L'"') && wcschr(wcschr(old_driver_cmd, L'"') + 1, L'"') ==
           old_driver_cmd + wcslen(old_driver_cmd) - 1, "the script is one quoted argument, no quote inside");
     CHECK(wcslen(old_driver_cmd) < 32767, "it fits a command line");

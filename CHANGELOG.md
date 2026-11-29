@@ -13,9 +13,10 @@ game is not included. Newest first; each date is the day that kit was built.
   a black picture on the projector a few minutes in and on seat 1 after club creation, while music and buttons go on.
   31.0.101.5590 and newer keep it. When the game's device is on the layer with an Intel driver older than that, a
   message box (English, Italian or Japanese, once per run, from a Windows PowerShell beside the game, so its keys never
-  reach the game) now asks the player to update it, shows Intel's download page and offers to open it (Yes / No; the
-  choice is logged). Every client start logs one line per device (adapter, driver version, `d3d9on12.dll loaded:
-  yes/no`, whether the device is on the layer) in `data\logs\hook\` (`source\hook\wccfk.c`, `source\hook\olddriver.h`).
+  reach the game) now asks the player to update it, shows Intel's download page and offers to open it (Yes / No, with
+  the mouse; the choice is logged). Every client start logs one line per device (adapter, driver version, `d3d9on12.dll
+  loaded: yes/no`, whether the device is on the layer) in `data\logs\hook\` (`source\hook\wccfk.c`,
+  `source\hook\olddriver.h`).
 
 ## Kit 9.4 - 2026-11-19
 
