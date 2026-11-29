@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """test_ended.py - play.py's choice when a game window's launcher ends (check.ps1 runs it; nothing live, no game):
-a closed window stops the rest, a crash stops nothing while another game window runs (the projector keeps running).
+a closed window or a cabinet's fatal crash stops the rest; another crash stops nothing while another game
+window runs (the projector keeps running).
     python source\\test_ended.py"""
 import os
 import sys
@@ -23,6 +24,9 @@ def logs(**text):
 assert play.crashed_logs(win, {12}, logs(run_seat1=CLOSED)) is None, "seat closed: the rest stops"
 assert play.crashed_logs(win, {12}, logs(run_seat1="  FATAL 0xC0000005\n")) == ["run_seat1.txt"], "seat crashed"
 assert play.crashed_logs(win, {13}, logs()) == ["run_projector.txt"], "projector crashed: seat 1 plays on"
+FATAL = "  t+737.2s SECOND-chance / FATAL exception 0xC0000005\n"     # #94: the cabinet never comes back by itself
+assert play.crashed_logs(win, {12}, logs(run_seat1=FATAL)) is None, "seat's fatal crash: the rest stops, as at a close"
+assert play.crashed_logs(win, {13}, logs(run_projector=FATAL)) == ["run_projector.txt"], "projector's: seat 1 plays on"
 assert play.crashed_logs(win, set(), logs()) is None, "no game window left: the rest stops"
 assert play.crashed_logs(win, {12, 13}, logs()) == [], "nothing ended (a hand-run ended): nothing stops"
 assert play.crashed_logs({}, set(), logs()) is None, "no running.json: the rest stops, as before"
@@ -92,4 +96,4 @@ try:
 finally:
     shutil.rmtree(down, ignore_errors=True)
     shutil.rmtree(scratch, ignore_errors=True)
-print("ended: 31 checks passed")
+print("ended: 33 checks passed")
