@@ -61,6 +61,7 @@
 #include "pictures.h"    /* English pictures handed to the game as it loads Sega's (2026-10-15) */
 #include "olddriver.h"   /* Intel drivers that lose the device on the D3D9-on-12 layer, the player's warning (#89) */
 #pragma comment(lib, "user32.lib")   /* the overlay: EnumWindows, to see the game's window */
+#pragma comment(lib, "advapi32.lib") /* RegGetValueA: Windows' compatibility layers on the game's file, in the log (#96) */
 
 /* ---- logging ----------------------------------------------------------- */
 
@@ -1611,18 +1612,24 @@ static pfn_CreateDevice real_CreateDevice;
  * The box is a PowerShell of its own (olddriver.h old_driver_cmd), never a window of the game's: debugger.py ends the
  * run when the game has no window left, keyboard.py presses the game's keys while a game window is in front (Enter on
  * the box would be START), the panel takes the game's biggest window.  Its words go in its environment. */
-static DWORD WINAPI old_driver_answer(LPVOID proc)        /* the player's Yes or No, in the log once the box ends */
+struct box_wait { HANDLE proc; const char *what; };
+static DWORD WINAPI old_driver_answer(LPVOID arg)         /* the player's answer, in the log once the box ends */
 {
+    struct box_wait *w = (struct box_wait *)arg;
     DWORD code = 0;
-    WaitForSingleObject(proc, INFINITE);
-    GetExitCodeProcess(proc, &code);
-    logline("graphics: the old Intel driver warning: %s (exit code %lu)", old_driver_choice(code), code);
-    CloseHandle(proc);
+    WaitForSingleObject(w->proc, INFINITE);
+    GetExitCodeProcess(w->proc, &code);
+    if (!strcmp(w->what, "the old Intel driver warning"))
+        logline("graphics: %s: %s (exit code %lu)", w->what, old_driver_choice(code), code);
+    else
+        logline("graphics: %s: %s (exit code %lu)", w->what, code == 7 ? "closed with OK" : "ended unexpectedly", code);
+    CloseHandle(w->proc);
+    HeapFree(GetProcessHeap(), 0, w);
     return 0;
 }
 
-/* 0, or why the box could not start */
-static DWORD old_driver_box(const wchar_t *const words[4], const wchar_t *text)
+/* 0, or why the box could not start; what = the box, for the log line of its answer */
+static DWORD old_driver_box(const wchar_t *const words[4], const wchar_t *text, const char *what)
 {
     static const wchar_t ps[] = L"\\WindowsPowerShell\\v1.0\\powershell.exe";
     wchar_t exe[MAX_PATH], cmd[sizeof old_driver_cmd / sizeof old_driver_cmd[0]];     /* CreateProcessW writes in it */
@@ -1642,11 +1649,19 @@ static DWORD old_driver_box(const wchar_t *const words[4], const wchar_t *text)
     SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_YES", words[2]);
     SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_NO", words[3]);
     if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        struct box_wait *w = (struct box_wait *)HeapAlloc(GetProcessHeap(), 0, sizeof *w);
         CloseHandle(pi.hThread);
-        if ((t = CreateThread(NULL, 0, old_driver_answer, pi.hProcess, 0, NULL)) != NULL)
+        if (w) {
+            w->proc = pi.hProcess;
+            w->what = what;
+        }
+        if (w && (t = CreateThread(NULL, 0, old_driver_answer, w, 0, NULL)) != NULL)
             CloseHandle(t);
-        else
+        else {
             CloseHandle(pi.hProcess);                  /* the box still shows; only its answer goes unlogged */
+            if (w)
+                HeapFree(GetProcessHeap(), 0, w);
+        }
     } else
         err = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
     SetEnvironmentVariableW(L"WCCF_OLD_DRIVER_TITLE", NULL);
@@ -1677,7 +1692,7 @@ static void old_driver_warning(const D3DADAPTER_IDENTIFIER9 *id)
     ver[47] = 0;
     _snwprintf(msg, 1023, old_driver_text[words][1], ver);
     msg[1023] = 0;
-    err = old_driver_box(old_driver_text[words], msg);
+    err = old_driver_box(old_driver_text[words], msg, "the old Intel driver warning");
     if (err)
         logline("graphics: Intel driver %u.%u.%u.%u is older than 31.0.101.5590 on the D3D9-on-12 layer - the picture "
                 "goes black a few minutes in (#89); the warning could not start (powershell.exe, error %lu)",
@@ -1688,6 +1703,157 @@ static void old_driver_warning(const D3DADAPTER_IDENTIFIER9 *id)
                 "powershell.exe)",
                 a, b, c, d);
 }
+
+/* The game's picture lost (#96).  The game never checks what Present returns (FUN_007605c0, FUN_00760710) and never
+ * makes its device again: once the driver loses it (an old Intel driver on the D3D9-on-12 layer, "D3D12: Removing
+ * Device."; a driver reset) the window stays black while the sound, the buttons and the matches go on, and nothing
+ * told the player.  The panel (wccfpanel.dll), whose Present hook sees each frame's result on the seat and on the
+ * projector, calls this once Present has failed for a few seconds without a break.  It logs it, adds a line to the
+ * kit's data\logs\picture_lost.txt (play.py went_wrong: the run went wrong, so its logs are saved), and tells the
+ * player once per run in the same kind of box as the old driver's warning (picture_lost_text), with one button. */
+static int is_projector(void);
+#define PICTURE_LOST_FILE "picture_lost.txt"
+
+__declspec(dllexport) void __cdecl wccfk_picture_lost(unsigned long hr, unsigned long ms)
+{
+    static LONG once = 0;
+    int words = old_driver_words(GetUserDefaultUILanguage()), proj = is_projector();
+    const char *who = proj ? "the projector" : "seat 1";
+    const wchar_t *box[4];
+    char path[MAX_PATH], line[200];
+    wchar_t msg[1500];
+    SYSTEMTIME st;
+    HANDLE f, ev;
+    DWORD n, put, err;
+    int len;
+    if (InterlockedExchange(&once, 1))
+        return;
+    logline("graphics: the game's picture is LOST on %s - Present failed for %lu ms without a break (0x%08lX); the game "
+            "never makes its device again (#96)", who, ms, hr);
+    n = GetEnvironmentVariableA("WCCF_LOGS", path, MAX_PATH - 24);
+    if (n && n < MAX_PATH - 24) {
+        lstrcatA(path, "\\" PICTURE_LOST_FILE);
+        f = CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, 0, NULL);
+        if (f != INVALID_HANDLE_VALUE) {
+            GetLocalTime(&st);
+            len = _snprintf(line, sizeof line, "%02u:%02u:%02u %s: the picture is LOST - Present failed for %lu ms "
+                            "(0x%08lX)\r\n", st.wHour, st.wMinute, st.wSecond, who, ms, hr);
+            if (len > 0 && len < (int)sizeof line)
+                WriteFile(f, line, (DWORD)len, &put, NULL);
+            CloseHandle(f);
+        }
+    }
+    ev = CreateEventA(NULL, TRUE, FALSE, "Local\\wccfk_picture_lost");      /* never closed: one box per run */
+    if (ev && GetLastError() == ERROR_ALREADY_EXISTS) {
+        logline("graphics: the lost picture's message was shown by another of the game's programs this run");
+        return;
+    }
+    _snwprintf(msg, 1499, picture_lost_text[words][1], picture_lost_text[words][proj ? 4 : 3], hr);
+    msg[1499] = 0;
+    box[0] = picture_lost_text[words][0];
+    box[1] = NULL;
+    box[2] = L"";                                     /* no Yes: its one button is the No, "OK" */
+    box[3] = picture_lost_text[words][2];
+    err = old_driver_box(box, msg, "the lost picture's message");
+    if (err)
+        logline("graphics: the lost picture's message could not start (powershell.exe, error %lu)", err);
+    else
+        logline("graphics: the player is told the picture is lost (a message box from powershell.exe)");
+}
+
+/* where a Direct3D function lives (#96: on the N100 PC Reset went through apphelp.dll, Windows' compatibility
+ * shims): "module+offset", and where a jump at its start goes */
+static void where_is(const void *p, char *out, int cap)
+{
+    HMODULE m = NULL;
+    char path[MAX_PATH], to[MAX_PATH + 32];
+    const char *nm = "(no module)";
+    const BYTE *b = (const BYTE *)p;
+    const void *j = NULL;
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)p, &m) && GetModuleFileNameA(m, path, MAX_PATH))
+        nm = strrchr(path, '\\') ? strrchr(path, '\\') + 1 : path;
+    to[0] = 0;
+    if (!IsBadReadPtr(b, 6)) {
+        if (b[0] == 0xE9)
+            j = b + 5 + *(const LONG *)(b + 1);
+        else if (b[0] == 0xFF && b[1] == 0x25 && !IsBadReadPtr(*(void *const *)(b + 2), 4))
+            j = **(void *const *const *)(b + 2);
+    }
+    if (j) {
+        HMODULE jm = NULL;
+        char jp[MAX_PATH];
+        const char *jn = "(no module)";
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               (LPCSTR)j, &jm) && GetModuleFileNameA(jm, jp, MAX_PATH))
+            jn = strrchr(jp, '\\') ? strrchr(jp, '\\') + 1 : jp;
+        _snprintf(to, sizeof to - 1, ", its start jumps into %s", jn);
+        to[sizeof to - 1] = 0;
+    }
+    _snprintf(out, cap - 1, "%s+0x%lX%s", nm, (unsigned long)(b - (const BYTE *)m), to);
+    out[cap - 1] = 0;
+}
+
+/* Windows' compatibility layers on this program (#96): the ones it was started with (__COMPAT_LAYER: play.py gives
+ * seat 1 HighDpiAware) and any the Properties tab or Windows' Program Compatibility Assistant set for its file */
+static void log_compat_layers(void)
+{
+    static const char key[] = "Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
+    char env[256], exe[MAX_PATH], v[512];
+    DWORD n = GetEnvironmentVariableA("__COMPAT_LAYER", env, sizeof env), sz;
+    int i;
+    logline("graphics: compatibility layers this program was started with (__COMPAT_LAYER): %s",
+            n && n < sizeof env ? env : "none");
+    if (!GetModuleFileNameA(NULL, exe, MAX_PATH))
+        return;
+    for (i = 0; i < 2; i++) {
+        sz = sizeof v;
+        if (RegGetValueA(i ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER, key, exe, RRF_RT_REG_SZ, NULL, v, &sz) ==
+            ERROR_SUCCESS)
+            logline("graphics: Windows' compatibility layers set for this file (%s): %s", i ? "all users" : "this user", v);
+    }
+}
+
+#ifdef WCCF_GPU_TEST
+/* TEST BUILDS ONLY (build with /DWCCF_GPU_TEST - never shipped; #96, #87): GPUTEST_D3D9ON12=1 sends the game's and the
+ * panel's Direct3D 9 through Windows' D3D9-on-12 layer (Direct3DCreate9On12), as an Intel driver without a Direct3D 9
+ * driver of its own does, on any graphics card; GPUTEST_REMOVE_DEVICE=N removes the game's Direct3D 12 device N
+ * seconds after it is made (ID3D12Device5::RemoveDevice: "D3D12: Removing Device.", the N100's black picture). */
+#include <initguid.h>
+#include <d3d12.h>
+#include <d3d9on12.h>
+static DWORD WINAPI remove_device_later(LPVOID d12)
+{
+    char e[16];
+    DWORD n = GetEnvironmentVariableA("GPUTEST_REMOVE_DEVICE", e, sizeof e);
+    Sleep((n && n < sizeof e ? (DWORD)atoi(e) : 0) * 1000);
+    logline("graphics: TEST - removing the game's Direct3D 12 device now (ID3D12Device5::RemoveDevice)");
+    ID3D12Device5_RemoveDevice((ID3D12Device5 *)d12);
+    return 0;
+}
+
+static void test_remove_later(IDirect3DDevice9 *dev)
+{
+    static LONG once = 0;
+    IDirect3DDevice9On12 *on12 = NULL;
+    ID3D12Device5 *d12 = NULL;
+    HANDLE t;
+    char e[16];
+    if (!GetEnvironmentVariableA("GPUTEST_REMOVE_DEVICE", e, sizeof e) || InterlockedExchange(&once, 1))
+        return;
+    if (FAILED(IDirect3DDevice9_QueryInterface(dev, &IID_IDirect3DDevice9On12, (void **)&on12)) ||
+        FAILED(IDirect3DDevice9On12_GetD3D12Device(on12, &IID_ID3D12Device5, (void **)&d12))) {
+        logline("graphics: TEST - no Direct3D 12 device to remove (not on the layer, or no ID3D12Device5)");
+        if (on12)
+            IDirect3DDevice9On12_Release(on12);
+        return;
+    }
+    IDirect3DDevice9On12_Release(on12);
+    logline("graphics: TEST - the game's Direct3D 12 device is removed in %s s", e);
+    if ((t = CreateThread(NULL, 0, remove_device_later, d12, 0, NULL)) != NULL)     /* d12's reference: kept */
+        CloseHandle(t);
+}
+#endif
 
 /* d3d9on12.h's IID_IDirect3DDevice9On12, here so the build needs neither d3d12.h nor dxguid.lib */
 static const GUID iid_device9on12 = { 0xe7fda234, 0xb589, 0x4049, { 0x94, 0x0d, 0x88, 0x78, 0x97, 0x75, 0x31, 0xc8 } };
@@ -1708,6 +1874,18 @@ static HRESULT WINAPI hook_CreateDevice(IDirect3D9 *d3d, UINT adapter, D3DDEVTYP
         on12 = 1;
         ((IUnknown *)q)->lpVtbl->Release((IUnknown *)q);
     }
+    if (SUCCEEDED(hr) && dev && *dev && said == 0) {           /* the game's device: who answers its Present / Reset */
+        char pr[MAX_PATH + 64], rs[MAX_PATH + 64];
+        void **vt = *(void ***)*dev;
+        where_is(vt[17], pr, sizeof pr);
+        where_is(vt[16], rs, sizeof rs);
+        log_compat_layers();
+        logline("graphics: the device's Present is %s; its Reset is %s", pr, rs);
+    }
+#ifdef WCCF_GPU_TEST
+    if (on12 && said == 0)
+        test_remove_later(*dev);
+#endif
     if (InterlockedIncrement(&said) <= 4)                      /* the game's device, the panel's throwaway one */
         logline("graphics: device on \"%.120s\" vendor %04lX device %04lX driver %.60s %u.%u.%u.%u, d3d9on12.dll loaded: %s, "
                 "on D3D9-on-12 (the device answers IDirect3DDevice9On12): %s, flags 0x%lX, CreateDevice hr=0x%08lX",
@@ -1741,9 +1919,24 @@ static void hook_create_device(IDirect3D9 *d3d)
     LeaveCriticalSection(&g_lock);
 }
 
+static int env_is(const char *name, const char *v);
+
 static IDirect3D9 *WINAPI hook_Direct3DCreate9(UINT sdk)
 {
-    IDirect3D9 *d3d = real_Direct3DCreate9(sdk);
+    IDirect3D9 *d3d;
+#ifdef WCCF_GPU_TEST
+    if (env_is("GPUTEST_D3D9ON12", "1")) {
+        typedef IDirect3D9 *(WINAPI *pfn_create9on12)(UINT, D3D9ON12_ARGS *, UINT);
+        pfn_create9on12 c = (pfn_create9on12)GetProcAddress(GetModuleHandleA("d3d9.dll"), "Direct3DCreate9On12");
+        D3D9ON12_ARGS a;
+        ZeroMemory(&a, sizeof a);
+        a.Enable9On12 = TRUE;
+        d3d = c ? c(sdk, &a, 1) : NULL;
+        logline("graphics: TEST - Direct3D 9 through the D3D9-on-12 layer (GPUTEST_D3D9ON12=1): %s",
+                d3d ? "made" : "Direct3DCreate9On12 failed");
+    } else
+#endif
+    d3d = real_Direct3DCreate9(sdk);
     if (d3d)
         hook_create_device(d3d);
     if (d3d && g_msaa_want)                                    /* msaa_apply with 0 would patch anti-alias off */
@@ -1942,9 +2135,13 @@ static DWORD WINAPI panel_thread(LPVOID arg)
         return 0;
     }
     Sleep(3000);
-    if (LoadLibraryA(g_panel))
+    if (LoadLibraryA(g_panel)) {
         logline("overlay: %s loaded", g_panel);
-    else
+#ifdef WCCF_GPU_TEST
+        if (env_is("GPUTEST_D3D9ON12", "1") && real_Direct3DCreate9)     /* its throwaway device on the layer as well */
+            patch_iat(GetModuleHandleA(g_panel), "d3d9.dll", "Direct3DCreate9", hook_Direct3DCreate9);
+#endif
+    } else
         logline("overlay: %s did NOT load (error %lu)", g_panel, GetLastError());
     return 0;
 }

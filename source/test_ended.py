@@ -71,6 +71,15 @@ for sign in play.CRASH_SIGNS:                                    # the words mus
     assert sign in dbg, "debugger.py no longer prints %r" % sign
 with open(os.path.join(KIT, "source", "panel", "wccfpanel.c"), encoding="utf-8") as f:
     assert " LOST (it was up " in f.read(), "wccfpanel.c no longer writes the LOST line play.py looks for"
+# the game's picture lost (#96): wccfk.dll's picture_lost.txt line makes the run one that went wrong
+why = play.went_wrong(seat, logs(run_seat1=CLOSED, picture_lost="03:12:09 the projector: the picture is LOST - "
+                                 "Present failed for 5016 ms (0x88760868)\n"))
+assert why == ["picture_lost.txt: 03:12:09 the projector: the picture is LOST - Present failed for 5016 ms "
+               "(0x88760868)"], why
+with open(os.path.join(KIT, "source", "hook", "wccfk.c"), encoding="utf-8") as f:
+    hook = f.read()
+assert '"picture_lost.txt"' in hook and ": the picture is LOST - Present failed for" in hook, \
+    "wccfk.c no longer writes the picture_lost.txt line play.py looks for"
 
 # SAVE LOGS after a run that went wrong (2026-11-27): the ZIP in Downloads and the player told where, no window here
 import shutil  # noqa: E402

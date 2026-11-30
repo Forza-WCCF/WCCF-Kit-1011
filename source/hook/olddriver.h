@@ -56,8 +56,58 @@ static const wchar_t *const old_driver_text[3][4] = {
       L"\u306f\u3044", L"\u3044\u3044\u3048" },
 };
 
+/* The game's picture lost (#96, wccfk.c wccfk_picture_lost): the game never checks Present's result, so a device the
+ * driver lost stays lost - a black window while the sound and the buttons go on.  Title, the text (%ls = which window,
+ * one of the last two; %08lX = Present's result), the one button; same languages and order as old_driver_text.  A
+ * match still plays to its end blind, and closing in the middle is a cut match: so the text says to let it finish. */
+static const wchar_t *const picture_lost_text[3][5] = {
+    { /* English */
+      L"WCCF - the game's picture is lost",
+      L"The graphics driver lost the game's picture on the %ls (Direct3D error 0x%08lX). The game cannot bri"
+      L"ng it back: its window stays black while the sound goes on.\n\nIf a match is being played, let it fi"
+      L"nish first (closing in the middle counts as a cut match), then close the game and start it again wit"
+      L"h PLAY.exe.\n\nIf it happens again, update the graphics driver: Windows Update, or the download page"
+      L" of your graphics card's maker (Intel, AMD or NVIDIA). This run's logs stay for SAVE LOGS and SEND L"
+      L"OGS.",
+      L"OK",
+      L"player cabinet (seat 1)",
+      L"projector" },
+    { /* Italian */
+      L"WCCF - l'immagine del gioco è persa",
+      L"Il driver grafico ha perso l'immagine del gioco sul %ls (errore Direct3D 0x%08lX). Il gioco non pu"
+      L"ò recuperarla: la finestra resta nera mentre l'audio continua.\n\nSe è in corso una partit"
+      L"a, lasciala finire (chiudere a metà conta come partita interrotta), poi chiudi il gioco e riavv"
+      L"ialo con PLAY.exe.\n\nSe succede di nuovo, aggiorna il driver grafico: Windows Update, oppure la pag"
+      L"ina di download del produttore della scheda grafica (Intel, AMD o NVIDIA). I log di questa sessione "
+      L"restano per SAVE LOGS e SEND LOGS.",
+      L"OK",
+      L"cabinato del giocatore (seat 1)",
+      L"proiettore" },
+    { /* Japanese */
+      L"WCCF - ゲーム画面が失われました",
+      L"グラフィックス ドライバーが%lsのゲー"
+      L"ム画面を失いました（Direct3D エラー 0x%08lX"
+      L"）。ゲームは画面を元に戻せません"
+      L"。音は続きますが、ウィンドウは黒"
+      L"いままです。\n\n試合中の場合は、まず"
+      L"試合を最後まで終わらせてください"
+      L"（途中で閉じると試合の中断になり"
+      L"ます）。その後ゲームを閉じ、PLAY.exe で"
+      L"もう一度起動してください。\n\n再び起"
+      L"こる場合は、グラフィックス ドライ"
+      L"バーを更新してください（Windows Update、ま"
+      L"たはグラフィックス カードのメーカ"
+      L"ー Intel・AMD・NVIDIA のダウンロード ページ"
+      L"）。このセッションのログは SAVE LOGS と SEND"
+      L" LOGS のために残ります。",
+      L"OK",
+      L"プレイヤー筐体（seat 1）",
+      L"プロジェクター" },
+};
+
 /* The box's PowerShell (wccfk.c old_driver_box starts it): a small form of its own, its words from the environment
- * (WCCF_OLD_DRIVER_TITLE, _TEXT, _YES, _NO), so this line holds no text.  On top for as long as it is open, so the
+ * (WCCF_OLD_DRIVER_TITLE, _TEXT, _YES, _NO; an empty one is no button: the lost picture's box has only its No, "OK"),
+ * so this line holds no text.  On top for as long as it is open, so the
  * maximized seat never hides it; it closes when answered.  Mouse only: Yes and No are labels, which never take the
  * keyboard, no Accept or Cancel button, no close box, and a close by key (Alt+F4) is refused - keyboard.py gives the
  * game its keys again as soon as the box is gone, so a box closed by Enter's key down handed the game START.  Yes
@@ -76,7 +126,7 @@ static const wchar_t old_driver_cmd[] =
     L"MaximumSize = '528,0'; Location = '16,16' }; "
     L"$f.Controls.Add($m); $y = $m.Bottom + 16; "
     L"foreach ($b in @(@($env:WCCF_OLD_DRIVER_YES, 'Yes', 344), @($env:WCCF_OLD_DRIVER_NO, 'No', 456))) { "
-    L"$l = New-Object System.Windows.Forms.Label -Property @{ Text = $b[0]; Tag = $b[1]; BorderStyle = 'FixedSingle'; "
+    L"if (-not $b[0]) { continue }; $l = New-Object System.Windows.Forms.Label -Property @{ Text = $b[0]; Tag = $b[1]; BorderStyle = 'FixedSingle'; "
     L"TextAlign = 'MiddleCenter'; Cursor = 'Hand'; Location = ('{0},{1}' -f $b[2], $y); Size = '88,28' }; "
     L"$l.add_Click({ $global:r = $this.Tag; $f.Close() }); $f.Controls.Add($l) }; "
     L"$f.ClientSize = ('560,{0}' -f ($y + 44)); "

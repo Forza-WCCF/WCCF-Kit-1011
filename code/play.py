@@ -1368,11 +1368,12 @@ CRASH_SIGNS = ("SECOND-chance / FATAL", "STOP: invalid parameter")       # debug
 def went_wrong(launcher_logs, read=read_log):
     """Pure (reads through read): why this run went wrong, [] if it did not - a game window that went without being
     closed, a crash the launcher recorded (debugger.py: the report and the memory snapshot), the server link lost
-    (wccfpanel.dll's server_link.txt)"""
+    (wccfpanel.dll's server_link.txt), the game's picture lost (wccfk.dll's picture_lost.txt, #96)"""
     why = ["%s: the game window went by itself, not closed" % n for n in launcher_logs if not closed(read(n))]
     why += ["%s: a crash recorded (%s)" % (n, s) for n in sorted(set(launcher_logs) | {"run_server.txt"})
             for s in CRASH_SIGNS if s in read(n)]
     why += ["server_link.txt: %s" % ln.strip() for ln in read("server_link.txt").splitlines() if " LOST " in ln]
+    why += ["picture_lost.txt: %s" % ln.strip() for ln in read("picture_lost.txt").splitlines() if " LOST " in ln]
     return why
 
 

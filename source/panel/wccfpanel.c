@@ -5863,6 +5863,40 @@ static void tex_selftest(IDirect3DDevice9 *dev)
     g_aniso = keep; g_in_present = inp;
 }
 
+// The game's picture lost (#96): the game never checks Present's result and never makes its device again, so a device
+// the driver lost (an old Intel driver on Windows' D3D9-on-12 layer, a driver reset) leaves a black window while the
+// sound goes on.  Present failing for PICTURE_LOST_MS without a break = lost: the hook (wccfk.dll, which loaded this
+// panel) logs it, marks the run as gone wrong and tells the player, once.  A single failed frame is not: D3D9 can fail
+// one Present and go on.
+#define PICTURE_LOST_MS 5000
+static void picture_check(HRESULT hr)
+{
+    static DWORD bad_since = 0, fails = 0;
+    static int told = 0;
+    typedef void (__cdecl *LostFn)(unsigned long, unsigned long);
+    DWORD now = GetTickCount();
+    LostFn lost;
+    if (SUCCEEDED(hr)) {
+        if (bad_since && !told) logline("Present works again after %lu failed frames", (unsigned long)fails);
+        bad_since = fails = 0;
+        return;
+    }
+    fails++;
+    if (!bad_since) {
+        bad_since = now ? now : 1;
+        logline("Present failed: hr=0x%08lX (the picture is lost if it fails for %d s without a break)",
+                (unsigned long)hr, PICTURE_LOST_MS / 1000);
+        return;
+    }
+    if (told || now - bad_since < PICTURE_LOST_MS) return;
+    told = 1;
+    logline("Present has failed for %lu ms (%lu frames, hr=0x%08lX): the game's picture is lost",
+            (unsigned long)(now - bad_since), (unsigned long)fails, (unsigned long)hr);
+    lost = (LostFn)GetProcAddress(GetModuleHandleA("wccfk.dll"), "wccfk_picture_lost");
+    if (lost) lost((unsigned long)hr, now - bad_since);
+    else logline("wccfk.dll has no wccfk_picture_lost (an older hook) - the player is not told");
+}
+
 // ---------------------------------------------------------------- the Present hook
 static HRESULT WINAPI hook_present(IDirect3DDevice9 *dev, const RECT *src, const RECT *dst, HWND wnd, const RGNDATA *dirty)
 {
@@ -5884,6 +5918,7 @@ static HRESULT WINAPI hook_present(IDirect3DDevice9 *dev, const RECT *src, const
             own = (UINT)cr.right == d.Width && (UINT)cr.bottom == d.Height;
         }
         if (own || !present_composed(dev, wnd, &hr)) hr = g_orig_present(dev, src, dst, wnd, dirty);
+        picture_check(hr);
         g_in_present = 0;
         return hr;
     }
@@ -5913,6 +5948,7 @@ static HRESULT WINAPI hook_present(IDirect3DDevice9 *dev, const RECT *src, const
         compose_into_game_bb(dev);
         hr = g_orig_present(dev, src, dst, wnd, dirty);
     }
+    picture_check(hr);
     g_in_present = 0;
     return hr;
 }
