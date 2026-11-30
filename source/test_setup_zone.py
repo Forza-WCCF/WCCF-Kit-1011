@@ -29,7 +29,7 @@ try:
         os.makedirs(os.path.join(game, d))
     os.makedirs(seat)
     marks = ["mxGetHwInfo.exe_Zone.Identifier", "control_Release.exeZone.Identifier"]
-    for n in ["mxGetHwInfo.exe", "control_Release.exe"] + marks:
+    for n in ["cg.dll", "kisoku.INI"] + marks:
         with open(os.path.join(game, n), "wb") as f:
             f.write(b"x")
     with open(os.path.join(seat, "match_Release.exe_Zone.Identifier"), "wb") as f:   # an earlier setup's link
@@ -37,7 +37,7 @@ try:
     setup.ok = lambda msg: None
     setup.link_seat(seat, game)
     have = set(os.listdir(seat))
-    check({"mxGetHwInfo.exe", "control_Release.exe"} <= have, "the game's own files are linked")
+    check({"cg.dll", "kisoku.INI"} <= have, "the game's own files are linked")
     check(not any(setup.ZONE_MARK.search(n) for n in have), "no Zone.Identifier file in seat1\\")
     check("[SYSTEM]" not in have, "no [SYSTEM] folder in seat1\\")
     check(all(os.path.isfile(os.path.join(game, n)) for n in marks), "the marks in the game folder are left as they are")

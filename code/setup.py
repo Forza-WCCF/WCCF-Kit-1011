@@ -69,6 +69,32 @@ NO_LINK = re.compile(r"^(busram\d+\.bin|eeprom\d+\.bin|logowin_messages\.txt|cli
 # a copy made from some extracts carries the download mark Windows keeps beside a file ("name:Zone.Identifier", saved
 # as name_Zone.Identifier, or with WSL's stand-in for ":"): not the game's, never linked into seat1\ (#95)
 ZONE_MARK = re.compile(r"[:_\uf03a]zone\.identifier$", re.I)
+# programs of the game folder seat 1 never starts (#95): it runs its own client_Release.exe, which loads only cg.dll,
+# cgD3D9.dll, HitMaker00.dll and kisoku.dll from the folder; the server's control_Release and logowin run from
+# extracted\; Launcher, Launcher1011, testmode, mxGetHwInfo and the .bat files are the cabinet's own tools the kit
+# stands in for.  Not linked; a link an earlier setup made is removed.  match_Release.exe stays: the client keeps its
+# name in a setting (FUN_005fdf80), not shown to be unused.  logowin_sega.exe: a kit before 2026-10-09's name
+NOT_IN_SEAT = re.compile(r"^(launcher|launcher1011|testmode_release|control_release|logowin|logowin_sega|mxgethwinfo)"
+                         r"\.exe(\.manifest)?$|^(game|gametest)\.bat$", re.I)
+# the game's own files (#95): a cancelled or skipped copy lacks files the three programs' check never sees.  Rev D as
+# copied, counted on two copies 2026-11-30 (equal): beside the programs, the files they load or read (their imports,
+# followed through each DLL's own; the manifests name the Microsoft.VC90 folders; kisoku.dll reads kisoku.ini;
+# control_Release names build_time.txt) - a missing Launcher.exe is no fault; per folder (two levels deep) (files,
+# bytes), bytes None: English (SETUP.exe's ENGLISH) rewrites a file there or adds to data\wccf_data.xaf
+GAME_TOP = ("build_time.txt", "cg.dll", "cgD3D9.dll", "client_Release.exe.manifest", "control_Release.exe.manifest",
+            "HitMaker00.dll", "kisoku.dll", "kisoku.INI", "match_Release.exe.manifest")
+GAME_FOLDERS = {
+    "AI\\AI_DATA": (13, 4993448), "AI\\motion_data": (5, 85137680), "Microsoft.VC90.CRT": (4, 1455937),
+    "Microsoft.VC90.MFC": (5, 7674146), "data": (1, None), "data\\announce": (4, 1770268), "data\\font": (7, 2825310),
+    "data\\motion": (26, 238909904), "data\\movie": (36, 461195428), "data\\sound": (58143, 1335975017),
+    "data\\string": (2, None), "data\\voice": (10, 8873485), "lighting": (536, 1878831),
+    "prog_data\\club_make": (3, 9210), "prog_data\\color_data": (6, 5893), "prog_data\\control": (4, 6884),
+    "prog_data\\cpu_team": (253, None), "prog_data\\excel_db": (1, 227704), "prog_data\\firmware": (3, 949672),
+    "prog_data\\logowin": (4, 3686624), "prog_data\\management": (2, 109191), "prog_data\\player_data": (3, None),
+    "prog_data\\shader": (20, 17901), "script": (5, 249855), "script\\director": (8, 124238),
+    "script\\ground1": (8, 46053), "script\\ground2": (184, 2977542), "script\\lounge": (72, 270004),
+    "script\\medical": (43, 230875), "script\\meeting": (70, 548095), "script\\passage": (13, 76675),
+    "shader": (58, 123875), "shader\\postEffectData": (6, 200832)}
 SEAT_DATA = re.compile(r"^(busram\d+\.bin|eeprom\d+\.bin|mxsram\.bin|fpr_table\d\.txt|fpr_panel_state\.json)$", re.I)
 MARKER = ".wccf-kit"
 WINMM = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "SysWOW64", "winmm.dll")
@@ -331,6 +357,50 @@ def check_game(game):
         if any(ord(c) > 127 for c in p):
             note("%s's path has non-English letters - if the game fails, move it to a plain path like D:\\Games\\WCCF"
                  % what)
+    check_files(game)
+
+
+def game_files(game):
+    """{folder (two levels deep): [files, bytes]} of the game folder, the kit's and Windows' own folders left out"""
+    have = {}
+    for dp, dn, fn in os.walk(game):
+        parts = os.path.relpath(dp, game).split(os.sep)
+        if parts == ["."]:
+            continue
+        if parts[0].lower() in ("local", "[system]", "system volume information"):
+            dn[:] = []
+            continue
+        c = have.setdefault("\\".join(parts[:2]), [0, 0])
+        for f in fn:
+            c[0] += 1
+            try:
+                c[1] += os.path.getsize(os.path.join(dp, f))
+            except OSError:              # a file OneDrive keeps online only, or a broken name: counted, no size
+                pass
+    return have
+
+
+def check_files(game):
+    """a game copy cut short (#95): a NOTE naming what is missing - never a refusal: the kit still sets up, and a
+    folder with MORE (a mod, an extra file) passes"""
+    missing = [n for n in GAME_TOP if not os.path.isfile(os.path.join(game, n))]
+    have = game_files(game)
+    short = []
+    for d, (files, size) in sorted(GAME_FOLDERS.items()):
+        n, b = have.get(d, (0, 0))
+        if n < files:
+            short.append("%s has %d of its %d files" % (d, n, files))
+        elif size and b < size:
+            short.append("%s's files hold %s of %s bytes (a file cut short)" % (d, "{:,}".format(b),
+                                                                                 "{:,}".format(size)))
+    if missing or short:
+        note("the game copy looks incomplete - %s. Copy the whole game folder again from where you got it (skip "
+             "nothing when Windows asks), then run SETUP again; the game may stop or crash without them"
+             % "; ".join((["missing beside the programs: " + ", ".join(missing)] if missing else []) + short[:8] +
+                         (["and %d folders more" % (len(short) - 8)] if len(short) > 8 else [])))
+    else:
+        ok("the game's files are all there (%s files in %d folders)"
+           % ("{:,}".format(sum(f for f, _ in GAME_FOLDERS.values())), len(GAME_FOLDERS)))
 
 
 def setup_extracted(game):
@@ -393,7 +463,7 @@ def link_seat(seat, game):
     linked = new = 0
     for n in sorted(os.listdir(game)):
         src = os.path.join(game, n)
-        if not os.path.isfile(src) or NO_LINK.match(n) or ZONE_MARK.search(n):
+        if not os.path.isfile(src) or NO_LINK.match(n) or ZONE_MARK.search(n) or NOT_IN_SEAT.match(n):
             continue
         dst = os.path.join(seat, n)
         if os.path.exists(dst) and os.path.samefile(src, dst):
@@ -407,10 +477,16 @@ def link_seat(seat, game):
             raise Failed("could not link %s (%s) - the game must be on an NTFS drive" % (n, ex))
         linked += 1
         new += 1
+    gone = 0
     for n in os.listdir(seat):                           # one an earlier setup linked: the link only goes
-        if ZONE_MARK.search(n) and os.path.isfile(os.path.join(seat, n)):
-            os.remove(os.path.join(seat, n))
-    ok("%d file links to extracted\\ (%d new)" % (linked, new))
+        p = os.path.join(seat, n)
+        if not os.path.isfile(p):
+            continue
+        if ZONE_MARK.search(n) or (NOT_IN_SEAT.match(n) and os.stat(p).st_nlink > 1):   # a link, not a file of its own
+            os.remove(p)
+            gone += NOT_IN_SEAT.match(n) is not None
+    ok("%d file links to extracted\\ (%d new)%s" % (linked, new, ", %d programs seat 1 never runs no longer linked"
+                                                     % gone if gone else ""))
 
 
 def seat_files(seat, game):

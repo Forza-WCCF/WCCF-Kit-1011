@@ -141,6 +141,8 @@ if ($LASTEXITCODE) { $failed += 'setup leaves only the game''s folders out of Wi
 if ($LASTEXITCODE) { $failed += 'SETUP tells a game another copy of the kit made English from a foreign file' }
 & $py -I (Join-Path $PSScriptRoot 'test_setup_zone.py') | Select-Object -Last 1
 if ($LASTEXITCODE) { $failed += 'SETUP never links Windows'' Zone.Identifier marks or [SYSTEM] into seat1\' }
+& $py -I (Join-Path $PSScriptRoot 'test_setup_game_files.py') | Select-Object -Last 1
+if ($LASTEXITCODE) { $failed += 'SETUP names a game copy cut short and links no program seat 1 never runs' }
 & $py -I (Join-Path $PSScriptRoot 'test_english_no_data.py') | Select-Object -Last 1
 if ($LASTEXITCODE) { $failed += 'the language buttons with no data\ folder: it is named missing; no build without the backup' }
 & $py -I (Join-Path $PSScriptRoot 'test_setup_place.py') | Select-Object -Last 1
