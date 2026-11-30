@@ -72,8 +72,9 @@ ZONE_MARK = re.compile(r"[:_\uf03a]zone\.identifier$", re.I)
 # programs of the game folder seat 1 never starts (#95): it runs its own client_Release.exe, which loads only cg.dll,
 # cgD3D9.dll, HitMaker00.dll and kisoku.dll from the folder; the server's control_Release and logowin run from
 # extracted\; Launcher, Launcher1011, testmode, mxGetHwInfo and the .bat files are the cabinet's own tools the kit
-# stands in for.  Not linked; a link an earlier setup made is removed.  match_Release.exe stays: the client keeps its
-# name in a setting (FUN_005fdf80), not shown to be unused.  logowin_sega.exe: a kit before 2026-10-09's name
+# stands in for.  Not linked; a link an earlier setup made is removed.  match_Release.exe stays: the client starts it
+# from seat1\ ("match_Release.exe 0 0 Match" in run_seat1.txt; its name is a setting, FUN_005fdf80).
+# logowin_sega.exe: a kit before 2026-10-09's name
 NOT_IN_SEAT = re.compile(r"^(launcher|launcher1011|testmode_release|control_release|logowin|logowin_sega|mxgethwinfo)"
                          r"\.exe(\.manifest)?$|^(game|gametest)\.bat$", re.I)
 # the game's own files (#95): a cancelled or skipped copy lacks files the three programs' check never sees.  Rev D as
