@@ -4,6 +4,31 @@ Community tools for WCCF 2010-11 (Rev D): a launcher, stand-ins for the cabinet'
 your own copy's server, projector and player cabinet run on one Windows PC - and online play on a shared server. The
 game is not included. Newest first; each date is the day that kit was built.
 
+## Kit 9.6 - 2026-11-30
+
+### Added
+- When the graphics driver loses the game's picture (an older Intel driver on Windows' D3D9-on-12 layer, a driver
+  reset), the window stays black while the sound goes on: the game never checks for it and never makes its picture
+  again. The kit now notices it (the game's Present failing for 5 seconds without a break, on seat 1 or the
+  projector) and, once per run, a box in English, Italian or Japanese says what happened: let a match being played
+  finish (closing in the middle cuts it), then start again, and update the graphics driver if it comes back. The run
+  counts as gone wrong, so its logs are saved by themselves (`data\logs\picture_lost.txt`) (#96;
+  `source\panel\wccfpanel.c`, `source\hook\wccfk.c`, `source\hook\olddriver.h`, `code\play.py`).
+- Each start's log names which program answers the game's Present and Reset and Windows' compatibility layers on the
+  game (#96; `data\logs\hook\`).
+- SETUP notices a game copy cut short (a cancelled or skipped copy): it compares each of the game's folders with Rev D
+  (the number of files, and their size where the kit's English never writes) and checks the 9 files beside the
+  programs that they load, and names in a NOTE what is missing. Setup still goes on; a folder with more files (a mod) passes
+  (#95; `code\setup.py`).
+
+### Fixed
+- `seat1\` no longer links the game's programs seat 1 never starts: Launcher, Launcher1011, testmode_Release,
+  mxGetHwInfo, control_Release, logowin, game.bat and gametest.bat. A link an earlier setup made is removed
+  (#95; `code\setup.py`).
+- The box after a run that went wrong said "The game ended by itself", also when the player had closed the window
+  (a lost server link or picture); it now says "This run went wrong" (`code\play.py`).
+- The README had two "NEW IN KIT 9.5" lists; they are one now.
+
 ## Kit 9.5 - 2026-11-29
 
 ### Added

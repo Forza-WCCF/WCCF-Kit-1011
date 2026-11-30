@@ -14,15 +14,20 @@ WHAT IT IS
   or a game controller's buttons, SETTINGS, and CLUB CARD, your club card and your other clubs.
   The kit holds none of Sega's files. Everything that comes from the game is made by setup from YOUR copy.
 
+NEW IN KIT 9.6
+  - A black window with the sound still going (the graphics driver lost the game's picture): the kit now notices it
+    and a message says what to do - let a match finish first, then start again, and update the graphics driver if
+    it comes back. The run's logs are saved by themselves.
+  - SETUP notices a game copy that lost files (a cancelled or skipped copy) and names what is missing.
+  - seat1\ no longer holds the game's programs seat 1 never starts (Launcher, testmode and the like).
+  - Updating from kit 9.5: SETUP's UPDATE, then yes to set up the game. Your clubs, keys, settings and sign-in stay.
+
 NEW IN KIT 9.5
   - Laptops and PCs with Intel graphics from the 12th generation on (Iris Xe, Arc, N100, N200 and the like): with an
     Intel graphics driver older than 31.0.101.5590 the picture turns black a few minutes in, or after you create a
     club, while the music and the buttons go on. Update the Intel graphics driver to 31.0.101.5590 or newer:
     https://www.intel.com/content/www/us/en/download/864990/intel-11th-14th-gen-processor-graphics-windows.html
     The kit now shows a message at the start when this PC has such a driver, and opens that page if you answer Yes.
-  - Updating from kit 9.4: SETUP's UPDATE, then yes to set up the game. Your clubs, keys, settings and sign-in stay.
-
-NEW IN KIT 9.5
   - Two PCs at home: SETTINGS > PLAY ON > HOST makes this PC the server and a player (DREAM TEAM); Windows asks
     once to let the other PCs in, and SETTINGS shows what the other PC chooses and types. No router setup.
     (PLAYING ON TWO PCS AT HOME, below.)

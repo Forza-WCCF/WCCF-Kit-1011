@@ -19,6 +19,12 @@ Community-developed launcher, hardware compatibility tools and an in-game panel 
 
 > **The game is not included, and the kit holds none of Sega's files.** It works with your own copy: what it needs from the game, SETUP makes from that copy, on your PC.
 
+## New in Kit 9.6
+
+- **A lost picture is noticed** - when the graphics driver loses the game's picture (a black window, the sound still going), a message says what to do, and the run's logs are saved by themselves.
+- **SETUP checks the game copy** - a copy that lost files (a cancelled or skipped copy) is named in a note, folder by folder.
+- **A tidier seat1** - the game's programs seat 1 never starts are no longer linked there.
+
 ## New in Kit 9.5
 
 - **Two PCs at home** - SETTINGS > PLAY ON > **HOST** makes this PC the server and a player; Windows asks once to let the other PCs in, and SETTINGS shows what the other PC chooses and types. No router setup.
