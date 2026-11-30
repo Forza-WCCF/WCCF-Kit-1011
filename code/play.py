@@ -1506,7 +1506,8 @@ def logs_saved_after(why, game):
             pass
         # the name only: the folder can hold the user's name, and the next SEND LOGS sends this log
         say("This run went wrong (%s) - its logs are saved as %s." % (why[0], os.path.basename(path)))
-        tell_player("The game ended by itself (%s).\n\nIts logs are saved in your Downloads folder:\n%s\n\n"
+        # "went wrong", not "ended by itself": a lost server link or picture comes with a window the player closed (#96)
+        tell_player("This run went wrong (%s).\n\nIts logs are saved in your Downloads folder:\n%s\n\n"
                     "Send that file to whoever helps you (it never holds your club card)." % (why[0], path))
 
 
