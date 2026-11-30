@@ -84,8 +84,11 @@ def fake_control():
     srv.listen(4)
     while True:
         c, _ = srv.accept()
-        control.setdefault("all", []).append(c)
+        # the peer first, then the count: a wait for "N connections and the peer got something" read the count with
+        # the OLD peer still here - a closed connection that had got something - and its next send went nowhere
+        # (1 run in ~7 failed "control sends a bad batch ... - 2", 2026-11-30)
         control["peer"] = Peer(c)
+        control.setdefault("all", []).append(c)
 
 
 def player_in():
