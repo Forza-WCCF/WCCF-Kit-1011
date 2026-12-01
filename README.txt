@@ -14,6 +14,14 @@ WHAT IT IS
   or a game controller's buttons, SETTINGS, and CLUB CARD, your club card and your other clubs.
   The kit holds none of Sega's files. Everything that comes from the game is made by setup from YOUR copy.
 
+NEW IN KIT 9.7
+  - Hosting a game for friends on the internet (a tournament): HOST now asks your router to let them in, and
+    wccf.online checks that they can reach you. SETTINGS > NOW > SERVER shows the address to give them, or - if they
+    cannot - exactly what to forward on your router, or why your internet line cannot host
+    (PLAYING ON TWO PCS AT HOME, below).
+  - PLAY.exe server does the same, and sets up Windows Firewall once.
+  - Updating from kit 9.6: SETUP's UPDATE, then yes to set up the game. Your clubs, keys, settings and sign-in stay.
+
 NEW IN KIT 9.6
   - A black window with the sound still going (the graphics driver lost the game's picture): the kit now notices it
     and a message says what to do - let a match finish first, then start again, and update the graphics driver if

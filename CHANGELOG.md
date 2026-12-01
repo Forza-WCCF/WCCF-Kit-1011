@@ -4,6 +4,26 @@ Community tools for WCCF 2010-11 (Rev D): a launcher, stand-ins for the cabinet'
 your own copy's server, projector and player cabinet run on one Windows PC - and online play on a shared server. The
 game is not included. Newest first; each date is the day that kit was built.
 
+## Kit 9.7 - 2026-12-01
+
+### Added
+- Hosting for friends on the internet (a tournament, say): after HOST (or `PLAY.exe server`) starts the server, the
+  kit asks the home router to forward the ports this server listens on (UPnP, else NAT-PMP / PCP), renews that every
+  30 minutes while it hosts and takes it back when the run stops; then wccf.online tries to reach the server from the
+  internet (it connects back to the asking address only, on the kit's ports). SETTINGS > NOW > SERVER shows the home
+  address and the internet one, "friends can join" or "NOT REACHABLE"; then the line under NEXT START says what to do:
+  which ports to forward to which PC (a router that refuses, or has UPnP off), a router behind the provider's box
+  (double NAT), or a line with no address of its own (CGNAT: ask the provider for a public IP). The host's own game
+  never waits for it: SETTINGS shows "checking ..." until the answer comes (#105; `code\helpers\internet.py`,
+  `source\website\wccfreach.php`, `code\play.py`, `source\panel\wccfpanel.c`). The router step was tested against a
+  stand-in router; a router with UPnP off and the internet check were tested for real.
+- `PLAY.exe server` asks Windows Firewall to let players in, once, as HOST does (never on a keeper's restart; nothing
+  under Wine); its answer about the internet is in `data\logs\internet.txt` (`code\play.py`).
+
+### Fixed
+- SETTINGS cut any line longer than 120 letters without showing it; such a line now ends in ".."
+  (`source\panel\wccfpanel.c`).
+
 ## Kit 9.6 - 2026-11-30
 
 ### Added

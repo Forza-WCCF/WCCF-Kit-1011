@@ -19,6 +19,11 @@ Community-developed launcher, hardware compatibility tools and an in-game panel 
 
 > **The game is not included, and the kit holds none of Sega's files.** It works with your own copy: what it needs from the game, SETUP makes from that copy, on your PC.
 
+## New in Kit 9.7
+
+- **Host for friends on the internet** - HOST asks your router to let them in and wccf.online checks they can reach you; SETTINGS shows the address to give them, or exactly what to change on your router, or why your line cannot host.
+- **PLAY.exe server** - the same, plus Windows Firewall set up once.
+
 ## New in Kit 9.6
 
 - **A lost picture is noticed** - when the graphics driver loses the game's picture (a black window, the sound still going), a message says what to do, and the run's logs are saved by themselves.
