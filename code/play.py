@@ -95,7 +95,7 @@ RELAY_PORT = 20040                                    # UDP, the server's match 
 PROJECTOR_PORT = 20031                                # TCP, the server's projector relay (server\projector_relay.py)
 BANK_PORT = 20060                                     # TCP, the server's own card bank (server\card_bank.py)
 SERVER_ROLES = ("scene service", "server launcher", "seat desk", "match relay", "log inbox", "witness",
-                "projector relay", "card bank")
+                "projector relay", "card bank", "router keeper")
 WITNESS = os.path.join(K.DATA, "witness")      # a server with a wccf.online secret keeps each match's club data here
                                                # (the hook, source\hook\wccfk.c) for server\witness.py (2026-10-14)
 
@@ -1802,14 +1802,45 @@ def host(debug):
         rc = play(debug, "server")
         if rc:
             return rc
-    from helpers import internet                          # friends on the internet too (2026-12-01): the router asked
-    status, public, text = internet.check(ip, say)         # to forward, wccf.online's check, CGNAT named
-    with open(HOSTING + ".tmp", "w", encoding="utf-8") as f:   # the panel: line 1 the home address, then the internet's
-        f.write("%s\n%s\n%s\n%s\n" % (ip, status, public, text))
-    os.replace(HOSTING + ".tmp", HOSTING)
+    def hosting(status, public="", text=""):              # the panel: line 1 the home address, then the internet's
+        with open(HOSTING + ".tmp", "w", encoding="utf-8") as f:
+            f.write("%s\n%s\n%s\n%s\n" % (ip, status, public, text))
+        os.replace(HOSTING + ".tmp", HOSTING)
+    hosting("checking")
     say("  The other PC: SETTINGS > PLAY ON > DREAM TEAM, the address %s, then RESTART NOW (or PLAY.exe remote %s "
         "dream)." % (ip, ip))
-    return play_online(debug, ip, dream=True)
+    rc = play_online(debug, ip, dream=True)
+    # friends on the internet too (2026-12-01): the router asked, wccf.online's check - once this PC's own game is up,
+    # so it never waits for them (a review: up to ~20 s with no router and closed ports).  A fall back to playing
+    # alone took hosting.txt away: nothing hosted, nothing to check
+    if rc == 0 and os.path.exists(HOSTING):
+        from helpers import internet
+        hosting(*internet.check(ip, say))
+        keep_router(ip)
+    return rc
+
+
+def keep_router(ip):
+    """what the router forwards, asked for again every half hour while this PC hosts (helpers\\internet.py keep): a
+    lease runs out, a router that restarts forgets; "stop" ends it with the kit's other programs"""
+    from helpers import internet
+    if not os.path.exists(internet.STATE):              # the router forwards nothing for this PC: nothing to renew
+        return
+    p = start(os.path.join("helpers", "internet.py"), ["keep", ip, SERVER_LIFE], "run_router.txt", dict(os.environ))
+    # one of the server's own (SERVER_ROLES): a cabinet closed beside "PLAY.exe server" leaves it running with the
+    # server; running.json is the run's, so only its process list grows (its write time is the run's start: kept)
+    try:
+        with open(RUNNING, encoding="utf-8") as f:
+            info = json.load(f)
+        info.setdefault("processes", {})[str(p.pid)] = "router keeper"
+        info.setdefault("born", {})[str(p.pid)] = K.started(p.pid)
+        when = os.path.getmtime(RUNNING)
+        with open(RUNNING + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(info, f, indent=1)
+        os.replace(RUNNING + ".tmp", RUNNING)
+        os.utime(RUNNING, (when, when))
+    except (OSError, ValueError, AttributeError):
+        pass                                            # unlisted, it still ends with a full stop
 
 
 def serve(debug):
@@ -1834,6 +1865,8 @@ def serve(debug):
             f.write("%s %s - %s\n" % (status, public, text))
     except OSError:
         pass
+    if ip:
+        keep_router(ip)
     return 0
 
 

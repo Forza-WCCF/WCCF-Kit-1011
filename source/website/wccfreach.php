@@ -32,22 +32,55 @@ if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_
 // the per-address limit: one small file per address, its check times in it
 $dir = sys_get_temp_dir() . '/wccfreach';
 @mkdir($dir, 0700);
-$file = $dir . '/' . hash('sha256', $ip);
 $now = time();
-$times = array_filter(array_map('intval', @file($file, FILE_IGNORE_NEW_LINES) ?: []), fn($t) => $t > $now - WINDOW);
+// read, count and write under one lock: checks sent at the same moment cannot all pass (a review, 2026-12-01)
+$lock = @fopen($dir . '/' . hash('sha256', $ip), 'c+');
+if (!$lock || !flock($lock, LOCK_EX)) {
+    answer(['address' => $ip, 'error' => 'busy - try again in a minute']);
+}
+$times = array_filter(array_map('intval', preg_split('/\s+/', stream_get_contents($lock), -1, PREG_SPLIT_NO_EMPTY)),
+                      fn($t) => $t > $now - WINDOW);
 if (count($times) >= LIMIT) {
     answer(['address' => $ip, 'error' => 'too many checks - try again in a few minutes']);
 }
 $times[] = $now;
-@file_put_contents($file, implode("\n", $times) . "\n", LOCK_EX);
+ftruncate($lock, 0);
+rewind($lock);
+fwrite($lock, implode("\n", $times) . "\n");
+fflush($lock);
+flock($lock, LOCK_UN);
+fclose($lock);
 
+// the 5 ports at once (each alone held a PHP worker up to 15 s with all of them closed): connections started without
+// waiting, then WAIT seconds for them together; one is open when it became writable and has a peer
 $tcp = [];
+$pending = [];
 foreach (TCP_PORTS as $port) {
-    $s = @stream_socket_client("tcp://$ip:$port", $errno, $errstr, WAIT);
-    $tcp[(string)$port] = $s !== false;
+    $tcp[(string)$port] = false;
+    $s = @stream_socket_client("tcp://$ip:$port", $errno, $errstr, WAIT,
+                               STREAM_CLIENT_CONNECT | STREAM_CLIENT_ASYNC_CONNECT);
     if ($s) {
-        fclose($s);
+        $pending[(string)$port] = $s;
     }
+}
+$end = microtime(true) + WAIT;
+while ($pending && ($left = $end - microtime(true)) > 0) {
+    $r = null;
+    $e = null;
+    $w = array_values($pending);
+    if (@stream_select($r, $w, $e, (int)$left, (int)(($left - (int)$left) * 1000000)) < 1) {
+        break;
+    }
+    foreach ($pending as $port => $s) {
+        if (in_array($s, $w, true)) {
+            $tcp[$port] = @stream_socket_get_name($s, true) !== false;
+            fclose($s);
+            unset($pending[$port]);
+        }
+    }
+}
+foreach ($pending as $s) {
+    fclose($s);
 }
 
 $udp = false;

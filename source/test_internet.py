@@ -53,7 +53,8 @@ check(st == "closed" and "still closed" in text and "restart the router" in text
 # its longest - all 6 ports, the longest addresses - fits
 L = "223.255.255.255"                     # 15 characters and public (255.255.255.255 counts as private: CGNAT)
 cases = [(None, "closed"), (("upnp", L, [], "the router refused AddPortMapping (UPnP error 718)", {}), "closed"),
-         (("upnp", L, [["TCP", 20002]], None, {}), "closed"), (("upnp", "100.127.255.255", [], None, {}), "cgnat")]
+         (("upnp", L, [["TCP", 20002]], None, {}), "closed"), (("upnp", "100.127.255.255", [], None, {}), "cgnat"),
+         (("upnp", "192.168.100.100", [], None, {}), "doublenat")]
 got = [internet.verdict(WANT, dict(NONE, address=L), r, L) for r, _ in cases]
 check([g[0] for g in got] == [want for _, want in cases], "each long case took its own branch: %s" % [g[0] for g in got])
 worst = [g[2] for g in got]
@@ -62,10 +63,16 @@ worst.append(internet.verdict(WANT, dict(ALL, address=L))[2])
 check(all(len(t) <= internet.TEXT_MAX for t in worst), "every answer fits SETTINGS' line: %s" % [len(t) for t in worst])
 check(internet.port_list(WANT) == "TCP 20002, 20030, 20031, 20050, 20060 and UDP 20040" and
       internet.port_list(WANT[5:]) == "UDP 20040", "the ports grouped as a router's settings ask for them")
-for ext, why in (("100.72.3.4", "a CGNAT address"), ("192.168.0.2", "a router behind a router"),
-                 ("80.1.1.1", "not the address the internet sees")):
+for ext, why in (("100.72.3.4", "a CGNAT address"), ("80.1.1.1", "not the address the internet sees")):
     st, _, text = internet.verdict(WANT, NONE, ("upnp", ext, [["TCP", 20002]], None, {}))
     check(st == "cgnat" and "provider" in text and ext in text, "CGNAT (%s): the provider named" % why)
+st, _, text = internet.verdict(WANT, NONE, ("upnp", "192.168.0.2", [["TCP", 20002]], None, {}))
+check(st == "doublenat" and "provider's box" in text and "192.168.0.2" in text,
+      "a router behind the provider's box (a private address): double NAT, fixable at home - not CGNAT")
+st, _, text = internet.verdict(WANT, NONE, ("upnp", "0.0.0.0", [], "x", {}), "192.168.1.20")
+check(st == "closed" and "0.0.0.0" not in text, "0.0.0.0 (the router reports no address): not taken for CGNAT")
+st, addr, _ = internet.verdict(WANT, {"address": "2a01:4f8::1", "error": "not an IPv4 address"})
+check(st == "unknown" and addr == "", "an IPv6 answer: no address handed on (SETTINGS' line holds IPv4 only)")
 check(internet.verdict(WANT, {"address": "93.40.1.2", "error": "too many checks"})[0] == "unknown",
       "the check refused: unknown, never open")
 check(internet.verdict([], ALL)[0] == "unknown", "no port listening (the server not up): never open")
@@ -216,6 +223,50 @@ with open(internet.STATE, "w", encoding="utf-8") as f:
     json.dump(dict({"how": got[0], "ports": got[2]}, **got[4]), f)
 internet.close()
 check(not pmp_maps and not os.path.exists(internet.STATE), "close() with NAT-PMP: every port taken back")
+
+# a NAT-PMP router that gives one port another outside number: not usable, but recorded - close() takes it back too
+odd = {"on": True}
+real_pmp = internet.natpmp
+
+
+def other_port(gw, payload, wait=1.0, port=5351):
+    r = real_pmp(gw, payload, wait, port)
+    if odd["on"] and r and len(r) >= 16 and payload[1] == 1:          # the UDP one comes back on 30040
+        r = r[:10] + struct.pack("!H", 30040) + r[12:]
+    return r
+
+
+internet.natpmp = other_port
+got = internet.natpmp_open("127.0.0.1", WANT, port=pmp.getsockname()[1], wait=1.0)
+check(["UDP", 20040] not in got[2] and ["UDP", 20040] in got[4]["taken"] and "UDP 20040" in (got[3] or ""),
+      "a port given another outside number: not counted as forwarded, kept for close()")
+odd["on"] = False
+internet.natpmp = real_pmp
+internet.record(got)
+internet.close()
+check(not pmp_maps, "close(): that one taken back as well")
+
+# close() with a router that is gone (this PC on another network): given up at once, not once per port
+import time  # noqa: E402
+with open(internet.STATE, "w", encoding="utf-8") as f:
+    json.dump({"how": "upnp", "control": "http://127.0.0.1:9/ctl", "service": SERVICE,
+               "ports": [list(w) for w in WANT]}, f)
+t0 = time.time()
+internet.close()
+check(time.time() - t0 < 3 and not os.path.exists(internet.STATE), "a router gone: close() gives up at once (%.1f s)"
+      % (time.time() - t0))
+
+# keep(): the router asked again on its own, while the server listens; it stops once the server is gone
+internet.RENEW = 0.05
+asked = []
+internet.upnp_open = lambda ip, wanted: asked.append(len(wanted)) or ("upnp", None, [list(wanted[0])], None,
+                                                                         {"control": "c", "service": "s"})
+listening = {"n": 3}
+internet.ports = lambda listening_=None: WANT if (listening.update(n=listening["n"] - 1) or listening["n"] > 0) else []
+internet.keep("127.0.0.1", 5)
+check(asked == [6, 6] and os.path.isfile(internet.STATE), "keep(): asked again while the server listens, then stopped")
+os.remove(internet.STATE)
+internet.upnp_open = real_upnp
 
 print("internet: %d of %d checks passed" % (checks - len(fails), checks))
 web.shutdown()

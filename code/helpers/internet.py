@@ -100,6 +100,7 @@ def find_igd(lan_ip, wait=WAIT, ssdp=SSDP):
             m = re.search(r"(?im)^location:\s*(\S+)", data.decode("latin-1"))
             if m and m.group(1) not in found:
                 found.append(m.group(1))
+                end = min(end, time.time() + 0.3)        # a router answered: a moment for a second one, no more
     finally:
         s.close()
     for loc in found:
@@ -138,18 +139,22 @@ def upnp_open(lan_ip, wanted, wait=WAIT, ssdp=SSDP):
                     raise
                 soap(control, service, "AddPortMapping", args + [("NewLeaseDuration", 0)])
             done.append([proto, port])
-        except OSError as ex:
-            err = str(ex)                                # 718: the port is forwarded to another PC already
+        except Exception as ex:                          # 718: the port is forwarded to another PC already; a
+            err = str(ex)                                # router's broken answer (http.client) is not an OSError
     return "upnp", ext, done, err, {"control": control, "service": service}
 
 
-def upnp_close(rec):
+def upnp_close(rec, wait=1.5):
+    """each recorded forwarding taken back; a router that does not answer (this PC on another network now) is given
+    up on at once, not once per port"""
     for proto, port in rec.get("ports", []):
         try:
             soap(rec["control"], rec["service"], "DeletePortMapping",
-                 [("NewRemoteHost", ""), ("NewExternalPort", port), ("NewProtocol", proto)])
-        except (OSError, KeyError):
-            pass
+                 [("NewRemoteHost", ""), ("NewExternalPort", port), ("NewProtocol", proto)], wait)
+        except (urllib.error.URLError, socket.timeout, KeyError):
+            return                                       # no router there: nothing more to take back
+        except Exception:
+            pass                                         # this one refused (gone already): the next
 
 
 # ---- NAT-PMP (RFC 6886; most PCP routers answer it too) -------------------------------------------------------------
@@ -165,28 +170,32 @@ def natpmp(gateway, payload, wait=WAIT, port=5351):
         s.close()
 
 
-def natpmp_open(gateway, wanted, lease=LEASE, wait=WAIT, port=5351):
-    """-> ("natpmp", external address or None, [forwarded], error or None, {...}), or None: no NAT-PMP router"""
+def natpmp_open(gateway, wanted, lease=LEASE, wait=1.0, port=5351):
+    """-> ("natpmp", external address or None, [forwarded], error or None, {...}), or None: no NAT-PMP router.
+    [forwarded]: those on their own port (the only ones friends can use); {"taken": [...]} every one the router
+    accepted, also on another port - what close() must take back"""
     got = natpmp(gateway, b"\x00\x00", wait, port)
     if not got or len(got) < 12 or got[1] != 128:
         return None
     ext = socket.inet_ntoa(got[8:12]) if struct.unpack("!H", got[2:4])[0] == 0 else None
-    done, err = [], None
+    done, taken, err = [], [], None
     for proto, p in wanted:
         op = 2 if proto == "TCP" else 1
         r = natpmp(gateway, struct.pack("!BBHHHI", 0, op, 0, p, p, lease), wait, port)
-        if r and len(r) >= 16 and r[1] == 128 + op and struct.unpack("!H", r[2:4])[0] == 0 and \
-                struct.unpack("!H", r[10:12])[0] == p:
-            done.append([proto, p])
-        else:
-            err = "the router refused to forward %s %d (NAT-PMP)" % (proto, p)
-    return "natpmp", ext, done, err, {"gateway": gateway, "port": port}
+        if r and len(r) >= 16 and r[1] == 128 + op and struct.unpack("!H", r[2:4])[0] == 0:
+            taken.append([proto, p])
+            if struct.unpack("!H", r[10:12])[0] == p:
+                done.append([proto, p])
+                continue
+        err = "the router refused to forward %s %d (NAT-PMP)" % (proto, p)
+    return "natpmp", ext, done, err, {"gateway": gateway, "port": port, "taken": taken}
 
 
 def natpmp_close(rec):
     for proto, p in rec.get("ports", []):        # a mapping with no lifetime is taken back (RFC 6886 3.4)
-        natpmp(rec["gateway"], struct.pack("!BBHHHI", 0, 2 if proto == "TCP" else 1, 0, p, 0, 0),
-               port=rec.get("port", 5351))
+        if natpmp(rec["gateway"], struct.pack("!BBHHHI", 0, 2 if proto == "TCP" else 1, 0, p, 0, 0), 1.0,
+                  rec.get("port", 5351)) is None:
+            return                               # no router answers there any more: nothing more to take back
 
 
 def gateway():
@@ -217,8 +226,8 @@ def verdict(wanted, seen, router=None, lan_ip="this PC"):
     wanted: the ports this server listens on; seen: reach()'s answer; router: upnp/natpmp's result or None"""
     # every text fits SETTINGS' one line (TEXT_MAX; at the hint's size it holds about 140), so what to do is never cut
     # off - 2026-12-01 on the test kit, 134 characters at the old size were cut at 126
-    addr = seen.get("address") or ""
-    ext = router[1] if router else None
+    addr = ipv4(seen.get("address"))             # only an IPv4 address goes on (the game plays IPv4; SETTINGS'
+    ext = ipv4(router[1] if router else None)    # line holds one); 0.0.0.0 = the router reports none
     if not wanted:                               # nothing to reach: never "open" for a server that is not there
         return "unknown", addr, "the server is not listening yet - nothing to check"
     if "error" in seen and "tcp" not in seen:
@@ -226,26 +235,33 @@ def verdict(wanted, seen, router=None, lan_ip="this PC"):
     shut = [(proto, p) for proto, p in wanted if not seen.get(proto.lower(), {}).get(str(p))]
     if not shut:
         return "open", addr, "friends on the internet can join: DREAM TEAM (or ONLINE) with the address %s" % addr
-    try:
-        shared = ext is not None and (ipaddress.IPv4Address(ext) in CGNAT or ipaddress.IPv4Address(ext).is_private)
-    except ValueError:
-        shared = False
-    if shared or (ext and addr and ext != addr):
-        return "cgnat", addr, ("CGNAT: your line shares its address (router %s, internet %s) - ask your provider "
-                               "for a public IP" % (ext, addr))
+    if ext and ipaddress.IPv4Address(ext).is_private and ipaddress.IPv4Address(ext) not in CGNAT:
+        return "doublenat", addr, ("your router is behind another (its address %s): forward the ports on the "
+                                   "provider's box too" % ext)
+    if ext and (ipaddress.IPv4Address(ext) in CGNAT or (addr and ext != addr)):
+        return "cgnat", addr, ("CGNAT (router %s, internet %s): no address of your own - ask your provider for a "
+                               "public IP" % (ext, addr))
     listed = port_list(shut)
     if router and router[2]:
-        how = "the router forwarded %s but they are still closed: restart the router" % listed
+        how = "the router forwarded them, still closed: check Windows Firewall or restart the router"
     elif router:
         code = re.search(r"error (\d+)", router[3] or "")
-        how = "your router refused%s - forward %s to %s by hand" % (
+        how = "the router refused%s: forward %s to %s" % (
             " (UPnP error %s)" % code.group(1) if code else "", listed, lan_ip)
     else:
-        how = "UPnP is off on your router: in its settings forward %s to %s" % (listed, lan_ip)
+        how = "UPnP is off on your router: forward %s to %s" % (listed, lan_ip)
     return ("partly" if len(shut) < len(wanted) else "closed"), addr, how
 
 
-TEXT_MAX = 125
+TEXT_MAX = 118                                  # SETTINGS draws at most 120 letters on a line (wccfpanel.c put_str)
+
+
+def ipv4(a):
+    """a usable IPv4 address as text, else "" (None, IPv6, 0.0.0.0, junk)"""
+    try:
+        return a if a and ipaddress.IPv4Address(a) != ipaddress.IPv4Address("0.0.0.0") else ""
+    except ValueError:
+        return ""
 
 
 def port_list(ports_):
@@ -265,12 +281,7 @@ def check(lan_ip, say, listening=None):
         if router is None:
             gw = gateway()
             router = natpmp_open(gw, wanted) if gw else None
-        if router and router[2]:
-            rec = {"how": router[0], "ports": router[2]}
-            rec.update(router[4])
-            with open(STATE + ".tmp", "w", encoding="utf-8") as f:
-                json.dump(rec, f)
-            os.replace(STATE + ".tmp", STATE)
+        record(router)
         seen = reach()
         status, addr, text = verdict(wanted, seen, router, lan_ip)
         say("  internet: %s" % text)
@@ -278,6 +289,47 @@ def check(lan_ip, say, listening=None):
     except Exception as ex:                      # never a reason not to host: the players at home still join
         say("  internet: not checked (%s)" % ex)
         return "unknown", "", "not checked (%s)" % ex
+
+
+def record(router):
+    """what the router accepted, for close() (data\\router_ports.json): every port it took, also one it gave another
+    outside port (NAT-PMP's "taken"), so none is left behind"""
+    taken = (router[4].get("taken") or router[2]) if router else []
+    if not taken:
+        return
+    rec = {"how": router[0], "ports": taken}
+    rec.update({k: v for k, v in router[4].items() if k != "taken"})
+    with open(STATE + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(rec, f)
+    os.replace(STATE + ".tmp", STATE)
+
+
+RENEW = 1800                                    # seconds: a day's lease, or a router that restarted and forgot
+
+
+def keep(lan_ip, life):
+    """for as long as this PC hosts (play.py starts it beside the server; "stop" ends it with the kit's other
+    programs): every RENEW seconds the router is asked again for what it forwards - a lease runs out after a day, a
+    router that restarts forgets - while the server still listens.  Never raises."""
+    end = time.time() + life
+    while time.time() < end:
+        time.sleep(RENEW)
+        try:
+            wanted = ports()
+            if not wanted:                       # the server is gone: stop's close() takes the rest back
+                return
+            try:
+                with open(STATE, encoding="utf-8") as f:
+                    rec = json.load(f)
+            except (OSError, ValueError):
+                rec = {}
+            router = (natpmp_open(rec["gateway"], wanted, port=rec.get("port", 5351)) if rec.get("how") == "natpmp"
+                      else upnp_open(lan_ip, wanted))
+            record(router)
+            print("%s renewed: %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), router[2] if router else "no router"),
+                  flush=True)
+        except Exception as ex:
+            print("%s not renewed (%s)" % (time.strftime("%Y-%m-%d %H:%M:%S"), ex), flush=True)
 
 
 def close():
@@ -297,7 +349,9 @@ def close():
         pass
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and sys.argv[1:2] == ["keep"]:          # play.py: python internet.py keep LAN_IP LIFE
+    keep(sys.argv[2], float(sys.argv[3]))
+elif __name__ == "__main__":
     ip = sys.argv[1] if len(sys.argv) > 1 else lan.address()
     w = ports()
     print("ports this server listens on:", w or "(none - is the server running?)")

@@ -131,12 +131,21 @@ try:
     from helpers import internet
     real_check = internet.check
     internet.check = lambda ip, say: calls.append(("internet", ip)) or ("open", "93.40.1.2", "friends can join")
+    real_keep = play.keep_router
+    play.keep_router = lambda ip: calls.append(("keep", ip))
     calls.clear()
-    check(play.host(False) == 0 and calls == ["firewall", ("play", "server"), ("internet", "192.168.1.10"),
-                                              ("online", "192.168.1.10", True,
-                                               "192.168.1.10\nopen\n93.40.1.2\nfriends can join\n")],
-          "HOST: the firewall, the server, the internet's check, then this PC as DREAM TEAM at its own address "
-          "(hosting.txt: the home address, then the internet's status, address and words)")
+    check(play.host(False) == 0 and calls == ["firewall", ("play", "server"),
+                                              ("online", "192.168.1.10", True, "192.168.1.10\nchecking\n\n\n"),
+                                              ("internet", "192.168.1.10"), ("keep", "192.168.1.10")] and
+          open(play.HOSTING).read() == "192.168.1.10\nopen\n93.40.1.2\nfriends can join\n",
+          "HOST: the firewall, the server, this PC as DREAM TEAM at its own address first (hosting.txt: 'checking'), "
+          "then the internet's check (its status, address and words) and the router kept")
+    real_online = play.play_online
+    play.play_online = lambda debug, ip, seat_no=None, dream=False: (os.remove(play.HOSTING), 0)[1]
+    calls.clear()
+    play.host(False)
+    check(("internet", "192.168.1.10") not in calls, "a fall back to playing alone (hosting.txt gone): nothing checked")
+    play.play_online = real_online
     play.running_info = lambda: {"mode": "server"}
     real_gp = play.K.game_processes
     play.K.game_processes = lambda g: [(7, 1, "control_Release.exe")]
@@ -163,13 +172,15 @@ try:
     play.K.LOGS = T
     internet.under_wine = lambda: False
     calls.clear()
-    check(play.main(["server"]) == 0 and calls == [("play", "server"), "firewall", ("internet", "192.168.1.10")] and
+    check(play.main(["server"]) == 0 and calls == [("play", "server"), "firewall", ("internet", "192.168.1.10"),
+                                                   ("keep", "192.168.1.10")] and
           open(os.path.join(T, "internet.txt")).read().startswith("open 93.40.1.2"),
-          "PLAY.exe server: the server, the firewall, the internet's check (data\\logs\\internet.txt)")
+          "PLAY.exe server: the server, the firewall, the internet's check (data\\logs\\internet.txt), the router kept")
     os.environ["WCCF_KEEPER"] = "1"
     calls.clear()
     play.main(["server"])
-    check(calls == [("play", "server"), ("internet", "192.168.1.10")], "the keeper's restart: no firewall question")
+    check(calls == [("play", "server"), ("internet", "192.168.1.10"), ("keep", "192.168.1.10")],
+          "the keeper's restart: no firewall question")
     del os.environ["WCCF_KEEPER"]
     internet.under_wine = lambda: True
     calls.clear()
@@ -179,7 +190,7 @@ try:
     play.play = lambda debug, mode="local", *a, **k: calls.append(("play", mode)) or 1
     calls.clear()
     check(play.main(["server"]) == 1 and calls == [("play", "server")], "a server that did not start: nothing else")
-    internet.under_wine, internet.check, play.K.LOGS = real_wine, real_check, real_logs
+    internet.under_wine, internet.check, play.K.LOGS, play.keep_router = real_wine, real_check, real_logs, real_keep
     lan.address, lan.ensure = real_addr, real_ensure
     for k, v in real.items():
         setattr(play, k, v)

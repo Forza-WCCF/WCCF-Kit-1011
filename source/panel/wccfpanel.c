@@ -4541,7 +4541,10 @@ static void set_draw(IDirect3DDevice9 *dev)
                 if (!strcmp(st.net, "open") && st.net_addr[0])        // and the internet's (helpers\internet.py)
                     _snprintf(v, sizeof v, "HOSTING - DREAM TEAM at %s (home), %s (internet: friends can join)",
                               st.host, st.net_addr);
-                else if (!strcmp(st.net, "closed") || !strcmp(st.net, "partly") || !strcmp(st.net, "cgnat"))
+                else if (!strcmp(st.net, "checking"))         // play.py host checks once this PC's game is up
+                    _snprintf(v, sizeof v, "HOSTING - DREAM TEAM at %s (home); internet: checking ...", st.host);
+                else if (!strcmp(st.net, "closed") || !strcmp(st.net, "partly") || !strcmp(st.net, "cgnat") ||
+                         !strcmp(st.net, "doublenat"))
                     _snprintf(v, sizeof v, "HOSTING - DREAM TEAM at %s (home); internet: NOT REACHABLE (below)", st.host);
                 else
                     _snprintf(v, sizeof v, "HOSTING - the other PC: DREAM TEAM, address %s", st.host);
@@ -5037,6 +5040,8 @@ static DWORD club_colour(char c)
 static void put_fit(IDirect3DDevice9 *dev, float x, float y, float scale, DWORD col, const char *s, float maxw)
 {
     char b[160]; int n = (int)strlen(s), fit = g_advw > 0 ? (int)(maxw / ((float)g_advw * scale)) : n, keep;
+    if (fit > 120) fit = 120;            // put_str draws at most 120 letters: past that it cut the end silently (a review,
+                                         // 2026-12-01: an address to forward to lost its last digits) - ".." shows it
     if (n <= fit || fit < 4) { put_str(dev, x, y, scale, col, s); return; }
     keep = fit - 2;                                              // room for ".." and the end, within b
     if (keep > (int)sizeof b - 3) keep = (int)sizeof b - 3;
