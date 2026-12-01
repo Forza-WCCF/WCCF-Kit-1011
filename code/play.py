@@ -1302,6 +1302,8 @@ def _stop(game, c, sess, check, keep_server):
         for f in (RUNNING, HOSTING):           # the whole run is gone: so is HOST's address
             if os.path.exists(f):
                 os.remove(f)
+        from helpers import internet           # and what the router was asked to forward to it (2026-12-01)
+        internet.close()
     if roles is None and not os.environ.get("WCCF_KEEPER"):    # a person stopped it: the keeper lets it be (keeper.ps1)
         try:
             os.remove(KEEPER_WANTED)
@@ -1800,12 +1802,39 @@ def host(debug):
         rc = play(debug, "server")
         if rc:
             return rc
-    with open(HOSTING + ".tmp", "w", encoding="ascii") as f:
-        f.write(ip + "\n")
+    from helpers import internet                          # friends on the internet too (2026-12-01): the router asked
+    status, public, text = internet.check(ip, say)         # to forward, wccf.online's check, CGNAT named
+    with open(HOSTING + ".tmp", "w", encoding="utf-8") as f:   # the panel: line 1 the home address, then the internet's
+        f.write("%s\n%s\n%s\n%s\n" % (ip, status, public, text))
     os.replace(HOSTING + ".tmp", HOSTING)
     say("  The other PC: SETTINGS > PLAY ON > DREAM TEAM, the address %s, then RESTART NOW (or PLAY.exe remote %s "
         "dream)." % (ip, ip))
     return play_online(debug, ip, dream=True)
+
+
+def serve(debug):
+    """PLAY.exe server: the server here, then (2026-12-01, the owner: "make any gaps go away for good", after a player
+    asked which ports to open for a tournament) the steps HOST does for its own server: Windows Firewall lets players
+    in (asked once - never on a keeper's restart, where nobody may be at the PC to answer), the router is asked to
+    forward the ports and wccf.online checks them (helpers\\internet.py; data\\logs\\internet.txt keeps the answer).
+    Neither step ever stops the server; under Wine (the Linux servers) both are skipped."""
+    rc = play(debug, "server")
+    if rc:
+        return rc
+    from helpers import internet, lan
+    if internet.under_wine():
+        return 0
+    game, _seat = setup_state()
+    if not os.environ.get("WCCF_KEEPER"):
+        lan.ensure(game, say)
+    ip = lan.address()
+    status, public, text = internet.check(ip, say) if ip else ("unknown", "", "this PC is on no home network")
+    try:
+        with open(os.path.join(K.LOGS, "internet.txt"), "w", encoding="utf-8") as f:
+            f.write("%s %s - %s\n" % (status, public, text))
+    except OSError:
+        pass
+    return 0
 
 
 def play_online(debug, ip, seat_no=None, dream=False):
@@ -1958,7 +1987,7 @@ def main(argv):
         if rest == ["local"]:
             return play(debug)
         if rest == ["server"]:
-            return play(debug, "server")
+            return serve(debug)
         if rest == ["host"]:
             return host(debug)
         if rest[0] == "remote":

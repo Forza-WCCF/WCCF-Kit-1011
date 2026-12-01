@@ -110,6 +110,8 @@ if ($LASTEXITCODE) { $failed += 'DREAM TEAM: chosen by the panel or "remote ADDR
 
 & $py -I (Join-Path $PSScriptRoot 'test_host.py') | Select-Object -Last 1
 if ($LASTEXITCODE) { $failed += 'HOST, the firewall step and USE on a backup: server + DREAM TEAM here, one prompt, the slot kept' }
+& $py -I (Join-Path $PSScriptRoot 'test_internet.py') | Select-Object -Last 1
+if ($LASTEXITCODE) { $failed += 'hosting from home: the router asked (UPnP, NAT-PMP), the internet check read, CGNAT named' }
 
 & $py -I (Join-Path $PSScriptRoot 'test_seat_lease.py') | Select-Object -Last 1
 if ($LASTEXITCODE) { $failed += 'the seat lease reconnects and re-claims its seat after a break' }

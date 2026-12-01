@@ -3247,7 +3247,10 @@ static void keys_hover(int x, int y)
 #define CONTROL_PORT 20002               // the server's port (play.py CONTROL_PORT)
 enum { CS_NONE, CS_UNREADABLE, CS_NEW, CS_OPEN, CS_CUT, CS_CLOSED };
 struct SetStatus { int link; char peer[16], host[16]; int card, bad, nback, english, proj, projup; ULONGLONG saved, backup;
-                  DWORD at; };           // host: data\hosting.txt - this PC hosts at that address ("" = not)
+                  DWORD at;              // host: data\hosting.txt - this PC hosts at that address ("" = not)
+                  char net[12], net_addr[16], net_text[320]; };   // its next lines (play.py host, helpers\internet.py,
+                                         // 2026-12-01): open / closed / partly / cgnat / unknown, the internet's
+                                         // address for this PC, what the host is told (what to forward, or CGNAT)
 static struct SetStatus g_st;            // refreshed by the board thread about once a second while the panel is open
 static char g_data_dir[MAX_PATH], g_panel_path[MAX_PATH], g_panel_tmp[MAX_PATH];
 // the club card in play (set_init): the slot (data\save\seat1_club.bin) - or, online and signed in, the account's own
@@ -3993,11 +3996,20 @@ static void set_refresh(void)
     ZeroMemory(&st, sizeof st);
     st.link = server_link(st.peer);
     {                                                   // HOST: play.py's data\hosting.txt, while this PC hosts
-        FILE *hf; char h[32] = "";
+        FILE *hf; char h[32] = "", n[32] = "", a[32] = "";
         _snprintf(p, MAX_PATH, "%s\\hosting.txt", g_data_dir); p[MAX_PATH - 1] = 0;
-        if ((hf = fopen(p, "rb")) != NULL) { if (!fgets(h, sizeof h, hf)) h[0] = 0; fclose(hf); }
+        if ((hf = fopen(p, "rb")) != NULL) {
+            if (!fgets(h, sizeof h, hf)) h[0] = 0;
+            else if (fgets(n, sizeof n, hf) && fgets(a, sizeof a, hf) && !fgets(st.net_text, sizeof st.net_text, hf))
+                st.net_text[0] = 0;
+            fclose(hf);
+        }
         lstrcpynA(st.host, trim(h), sizeof st.host);
         if (!valid_ipv4(st.host)) st.host[0] = 0;
+        lstrcpynA(st.net, trim(n), sizeof st.net);
+        lstrcpynA(st.net_addr, trim(a), sizeof st.net_addr);
+        if (!valid_ipv4(st.net_addr)) st.net_addr[0] = 0;
+        lstrcpynA(st.net_text, trim(st.net_text), sizeof st.net_text);
     }
     _snprintf(p, MAX_PATH, "%s\\running.json", g_data_dir); p[MAX_PATH - 1] = 0;      // this run's start (play.py)
     if (GetFileAttributesExA(p, GetFileExInfoStandard, &fa)) since = ft_q(fa.ftLastWriteTime);
@@ -4526,7 +4538,14 @@ static void set_draw(IDirect3DDevice9 *dev)
         switch (i) {
         case 0:
             if (st.link == 1 && st.host[0]) {         // HOST: the address the other PCs type, where the player looks
-                _snprintf(v, sizeof v, "HOSTING - the other PC: DREAM TEAM, address %s", st.host); col = green; }
+                if (!strcmp(st.net, "open") && st.net_addr[0])        // and the internet's (helpers\internet.py)
+                    _snprintf(v, sizeof v, "HOSTING - DREAM TEAM at %s (home), %s (internet: friends can join)",
+                              st.host, st.net_addr);
+                else if (!strcmp(st.net, "closed") || !strcmp(st.net, "partly") || !strcmp(st.net, "cgnat"))
+                    _snprintf(v, sizeof v, "HOSTING - DREAM TEAM at %s (home); internet: NOT REACHABLE (below)", st.host);
+                else
+                    _snprintf(v, sizeof v, "HOSTING - the other PC: DREAM TEAM, address %s", st.host);
+                col = green; }
             else if (st.link == 1 && !strcmp(st.peer, "127.0.0.1")) { _snprintf(v, sizeof v, "THIS PC - connected"); col = green; }
             else if (st.link == 1) { _snprintf(v, sizeof v, "%s %s - connected", g_dream_run ? "DREAM TEAM" : "ONLINE", st.peer); col = green; }
             else if (st.link == 0) { _snprintf(v, sizeof v, "NOT CONNECTED to the server"); col = red; }
@@ -4571,6 +4590,7 @@ static void set_draw(IDirect3DDevice9 *dev)
         }
         v[sizeof v - 1] = 0;
         if (i == SET_ROWS - 1) put_fit(dev, g.vx, y, 0.52f * s, col, v, (float)g.signout.left - g.vx - 12.0f * s);
+        else if (i == 0) put_fit(dev, g.vx, y, 0.52f * s, col, v, g.x1 - g.vx - 24.0f * s);   // HOSTING's two addresses
         else put_str(dev, g.vx, y, 0.52f * s, col, v);
     }
     y = (float)g.pc.top + ((float)(g.pc.bottom - g.pc.top) - (float)g_cellh * 0.44f * s) * 0.5f;
@@ -4585,9 +4605,12 @@ static void set_draw(IDirect3DDevice9 *dev)
     y = (float)g.addr.bottom + 8.0f * s;
     if (g_typing) put_str(dev, (float)g.addr.left, y, 0.40f * s, grey, "digits and dots, Enter keeps it, Esc cancels");
     else if (g_on_online && !valid_ipv4(g_server)) put_str(dev, (float)g.addr.left, y, 0.40f * s, red, "not an address - click to type it");
-    if (g_host)                                      // what HOST means, on the same line as DREAM TEAM's (below)
-        put_fit(dev, g.vx, g.ynext + 4.0f * s, 0.40f * s, grey, "HOST: the server for the PCs on your network, you play "
-                "on it (DREAM TEAM); closing your game ends it", g.x1 - g.vx - 24.0f * s);
+    if (st.link == 1 && st.host[0] && st.net_text[0] && strcmp(st.net, "open"))   // hosting, the internet cannot reach
+        put_fit(dev, g.vx, g.ynext + 4.0f * s, 0.36f * s, yellow, st.net_text, g.x1 - g.vx - 24.0f * s);   // it: why
+                                                     // (0.36: about 140 characters; internet.py keeps its to 125)
+    else if (g_host)                                 // what HOST means, on the same line as DREAM TEAM's (below)
+        put_fit(dev, g.vx, g.ynext + 4.0f * s, 0.40f * s, grey, "HOST: the server for the PCs on your network and on "
+                "the internet, you play on it (DREAM TEAM); closing your game ends it", g.x1 - g.vx - 24.0f * s);
     else if (g_on_online && g_dream)                 // what DREAM TEAM means, on NEXT START's own line (under the chips
         put_str(dev, g.vx, g.ynext + 4.0f * s, 0.40f * s, grey,   // it ran into the GAME TEXT buttons)
                 "DREAM TEAM: any card, no cards earned - in friendlies you meet only DREAM TEAM players");

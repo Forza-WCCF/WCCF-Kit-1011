@@ -410,12 +410,23 @@ PLAYING ON TWO PCS AT HOME (HOST)
   address and "dream"). Both PCs need the same kit.
   Closing the hosting PC's game ends the server too: the other PCs lose it, so finish your matches first.
   Not THIS PC: a PC playing THIS PC runs no seat desk, and a second PC that joins it gets "Satellite ID error".
+  Friends over the internet (a tournament): HOST works for them too. At each start the kit asks your router to let
+  them in (most routers allow that: UPnP) and wccf.online then tries to reach your server from the internet.
+  SETTINGS > NOW > SERVER shows the result:
+    "... (internet: friends can join)" - they choose DREAM TEAM (or ONLINE) and type the internet address shown there.
+    "internet: NOT REACHABLE" - the line under NEXT START says why and what to do: your router lets no program open
+      ports (UPnP is off) - then in the router's settings forward the ports it names to this PC, or switch UPnP on -
+      or your internet line has no address of its own (CGNAT), which no router setting can fix: ask your provider
+      for a public IP address.
+  The router lets them in only while you host: the kit takes it back when your game closes.
 
 ONLINE (play with others on one server)
   One PC hosts: "PLAY.exe server" starts only the server, in the background - no game window opens, and the
   window that started it closes by itself after 30 seconds while the server keeps running ("PLAY.exe stop" ends
-  it). That PC must let in TCP ports 20002, 20030, 20050, 20031 and 20060 and UDP 20040; at home behind a router,
-  forward those ports to it. Logs that players send with SEND LOGS are kept there in data\player_logs. Each player: "PLAY.exe remote" and the server's address (e.g. PLAY.exe remote 192.168.1.20), or ONLINE
+  it). That PC must let in TCP ports 20002, 20030, 20050, 20031 and 20060 and UDP 20040; PLAY.exe server does it
+  as HOST does (above): Windows Firewall asked once, the router asked to forward them, wccf.online's check - the
+  answer is in data\logs\internet.txt. A router that takes no such request: forward them to this PC by hand.
+  Logs that players send with SEND LOGS are kept there in data\player_logs. Each player: "PLAY.exe remote" and the server's address (e.g. PLAY.exe remote 192.168.1.20), or ONLINE
   in SETTINGS. Online, each PC runs its own cabinet and its own projector window: the server's projector relay
   (TCP 20031) passes the server's one projector picture to every player's PC. SHOW PROJECTOR off in SETTINGS, or a
   server from before the relay: no projector window on this PC. The server never waits for a projector. A projector
